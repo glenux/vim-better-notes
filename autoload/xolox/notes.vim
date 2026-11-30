@@ -334,7 +334,7 @@ function! xolox#notes#select(filter) " {{{1
   let notes = {}
   let filter = xolox#misc#str#trim(a:filter)
   if get(g:, 'notes_slugify', 0)
-    let notes = xolox#notes#get_fnames_and_titles(1)
+    let notes = s:refresh_slug_catalog()
     let exact = filter(copy(notes), 'v:val ==# filter')
     call filter(exact, 's:slug_title_matches(v:key, v:val)')
     if !empty(exact)
@@ -1020,6 +1020,24 @@ function! xolox#notes#get_fnames_and_titles(include_shadow_notes) " {{{3
     endfor
   endif
   return pairs
+endfunction
+
+function! s:refresh_slug_catalog() abort
+  " A lookup that can create a file must not miss a title changed on disk.
+  " Reread first lines even when an edit preserves size and mtime.
+  let previous = s:cached_pairs
+  let s:have_cached_names = 0
+  let s:have_cached_titles = 0
+  let s:have_cached_items = 0
+  let s:cached_fnames = []
+  let s:cached_titles = []
+  let s:cached_pairs = {}
+  let catalog = xolox#notes#get_fnames_and_titles(1)
+  if previous !=# s:cached_pairs
+    let s:cache_mtime = localtime()
+    call xolox#notes#tags#invalidate_slug_index()
+  endif
+  return catalog
 endfunction
 
 function! xolox#notes#fname_to_title(filename) " {{{3

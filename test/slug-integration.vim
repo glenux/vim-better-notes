@@ -23,7 +23,8 @@ let g:notes_recentindex = s:root . '/recent.txt'
 let g:notes_indexfile = s:root . '/search.pickle'
 let $VIM_NOTES_TEMPLATE = ''
 
-if index(['base', 'lower', 'slash', 'both', 'restart', 'read-replacement', 'delete-replacement'], s:scenario) >= 0
+if index(['base', 'lower', 'slash', 'both', 'restart', 'retitled-on-disk',
+      \ 'read-replacement', 'delete-replacement'], s:scenario) >= 0
   let g:notes_slugify = 1
 endif
 if index(['inert', 'lower', 'both', 'restart', 'disabled-after'], s:scenario) >= 0
@@ -72,6 +73,15 @@ elseif s:scenario ==# 'read-replacement'
 elseif s:scenario ==# 'delete-replacement'
   let s:unverified_path = s:dir . '/Unverified.TXT'
   call writefile(['Unverified', 'body'], s:unverified_path)
+elseif s:scenario ==# 'retitled-on-disk'
+  let s:original_path = s:dir . '/historical-filename.TXT'
+  call writefile(['Draft title', '@topic Original body'], s:original_path)
+  let s:keep_mtime = has('unix') && executable('touch')
+  if s:keep_mtime
+    let s:set_mtime = 'touch -t 200001010000 ' . shellescape(s:original_path)
+    call system(s:set_mtime)
+    call assert_equal(0, v:shell_error, 'set fixture timestamp')
+  endif
 endif
 
 function! s:expect_error(command, pattern) abort
@@ -115,6 +125,31 @@ try
     call assert_false(&modified)
   elseif s:scenario ==# 'missing'
     call s:expect_error('Note', 'E484:.*missing model')
+  elseif s:scenario ==# 'retitled-on-disk'
+    call assert_equal('Draft title', xolox#notes#get_fnames_and_titles(0)[s:original_path])
+    call assert_equal(['Draft title'], get(xolox#notes#tags#load_index(), 'topic', []))
+    let old_size = getfsize(s:original_path)
+    let old_mtime = getftime(s:original_path)
+    call writefile(['Final title', '@topic Original body'], s:original_path)
+    call assert_equal(old_size, getfsize(s:original_path))
+    if s:keep_mtime
+      call system(s:set_mtime)
+      call assert_equal(0, v:shell_error, 'preserve fixture timestamp')
+      call assert_equal(old_mtime, getftime(s:original_path))
+    endif
+    let new_slug = s:dir . '/Final-title.TXT'
+    call assert_false(filereadable(new_slug), 'new slug is free')
+    Note Final title
+    call assert_equal(s:original_path, expand('%:p'), 'open the retitled note at its original path')
+    call assert_equal(['Final title', '@topic Original body'], getline(1, '$'), 'do not open a new template')
+    let titles = xolox#notes#get_titles(0)
+    call assert_true(index(titles, 'Final title') >= 0, 'update cached title')
+    call assert_true(index(titles, 'Draft title') < 0, 'drop stale title')
+    call assert_equal(['Final title'], get(xolox#notes#tags#load_index(), 'topic', []), 'refresh tag titles')
+    call setline(2, 'Edited body')
+    write
+    call assert_equal(['Final title', 'Edited body'], readfile(s:original_path))
+    call assert_false(filereadable(new_slug), 'saving must not create a duplicate')
   elseif s:scenario ==# 'read-replacement'
     Note Read race
     autocmd! TestSlugReadReplacement

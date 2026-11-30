@@ -82,8 +82,10 @@ let g:notes_slugify_slash = 1
   literal `--` in a stored title or the insert-mode `--` mapping.
 
 With slugification enabled, opening and saving an existing note without a
-title change keeps its current path. Changing the title and writing the note
-can rename it. A collision, such as `Projet / Alpha` and `Projet--Alpha` with
+title change keeps its current path. `:Note` refreshes the title catalog
+before looking up a title, so a title edited on disk remains discoverable at
+its existing path. Changing the title in Vim and writing the note can rename
+it. A collision, such as `Projet / Alpha` and `Projet--Alpha` with
 slash conversion enabled, is rejected even with `:write!`. Writes also stop
 if the source changed on disk since it was opened or last saved, even if its
 title did not change, or if the source cannot be verified. `:DeleteNote` and

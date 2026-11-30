@@ -33,9 +33,10 @@ and guarded writes. Its dangling-link check requires `ln` on Unix.
 `slug-integration.sh` runs the real plugin in isolated editor sessions, with
 separate temporary notes and index paths. It covers the legacy defaults,
 templates, option combinations, collisions and reopening notes after restart.
-It also verifies that a source replaced by an earlier `BufReadPost` hook cannot
-be overwritten by a forced write, and that neither form of `:DeleteNote` can
-delete a replacement for a loaded note.
+It also verifies that `:Note` rediscovers an externally edited title at its
+original path, that an earlier `BufReadPost` replacement survives a forced
+write, and that neither form of `:DeleteNote` can delete a replacement for a
+loaded note.
 The HTML metadata check uses `cat` as a stand-in for an external Markdown
 renderer when available.
 
