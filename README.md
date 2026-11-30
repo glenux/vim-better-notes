@@ -58,6 +58,44 @@ The suffix to add to generated filenames. The plug-in generates filenames for yo
 
     :let g:notes_suffix = '.txt'
 
+### Slugified filenames
+
+`g:notes_slugify` defaults to `0`, so the historical naming rules still apply.
+Set it to `1` in your vimrc and restart Vim to replace runs of spaces or tabs in
+new note filenames with a hyphen. The note's title is still its first line, and
+the configured filename suffix, bundled help and template selection are unchanged.
+
+```vim
+let g:notes_slugify = 1
+" Optional; both default to 0 and require g:notes_slugify.
+let g:notes_slugify_lowercase = 1
+let g:notes_slugify_slash = 1
+```
+
+- `g:notes_slugify_lowercase` lowercases the filename stem, not the title,
+  directory or suffix. Accents are preserved.
+- `g:notes_slugify_slash` converts `/` and adjacent spaces or tabs to `--` in
+  the filename. With both sub-options enabled and a `.txt` suffix, the title
+  `Projet Étude / Alpha` produces `projet-étude--alpha.txt`, not a subdirectory.
+  When no usable first line exists, the plug-in uses the filename as a fallback
+  title and displays runs of exactly two hyphens as ` / `. It does not change
+  literal `--` in a stored title or the insert-mode `--` mapping.
+
+With slugification enabled, opening and saving an existing note without a
+title change keeps its current path. Changing the title and writing the note
+can rename it. A collision, such as `Projet / Alpha` and `Projet--Alpha` with
+slash conversion enabled, is rejected even with `:write!`. The tag index for
+slug titles is rebuilt in memory when needed; the historical index on disk is
+left untouched.
+
+Turning slugification off and restarting does not undo existing filenames.
+The historical title lookup is based on filenames, so some notes may no longer
+be found by their original title. Open them with `:edit` and the actual path,
+or re-enable slugification to restore lookup by the first line. To inspect
+files without the historical rename prompt or automatic title sync, use
+`g:notes_title_sync = 'no'`; a subsequent write still follows historical naming
+rules.
+
 ### The `g:notes_title_sync` option
 
 When you rename a file in your notes directory but don't change the title, the plug-in will notice this the next time you open the note in Vim. Likewise when you change the title in another text editor but don't rename the file. By default the plug-in will prompt you whether you want it to update the title of the note, rename the file on disk or dismiss the prompt without doing anything.
@@ -65,6 +103,9 @@ When you rename a file in your notes directory but don't change the title, the p
 If you set this option to the string `'no'` this feature will be completely disabled. If you set it to `'change_title'` it will automatically change the title to match the filename. If you set it to `'rename_file'` it will automatically rename the file on disk to match the title.
 
 This option only concerns the behavior of vim-notes when you open an existing note; it does not change the fact that when you change a note's title in Vim and then save the note, the file is renamed (this is a fundamental feature of the vim-notes plug-in).
+
+Opening-time synchronization is skipped while `g:notes_slugify` is enabled:
+an existing filename need not match the title, and the title is read from the note.
 
 ### The `g:notes_word_boundaries` option
 
