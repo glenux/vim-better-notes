@@ -107,12 +107,15 @@ elseif s:scenario =~# 'link-path-collision$'
   let s:link_note = s:dir . '/stored-note.TXT'
   let s:competing_file = s:root . '/syntax'
   let s:ordinary_file = s:root . '/manual.txt'
+  let s:repeated_link_note = s:dir . '/repeated-link.TXT'
   let s:reference = s:dir . '/Reference.TXT'
   call writefile(['Guide de syntax avancé', 'Note body'], s:link_note)
   call writefile(['Manual', 'A different note'], s:dir . '/manual-note.TXT')
+  call writefile(['manual.txt et manual', 'Repeated-name note'], s:repeated_link_note)
   call writefile(['Ordinary syntax file'], s:competing_file)
   call writefile(['Ordinary manual file'], s:ordinary_file)
-  call writefile(['Reference', 'See Guide de syntax avancé here.', 'Open manual.txt here.'], s:reference)
+  call writefile(['Reference', 'See Guide de syntax avancé here.', 'Open manual.txt here.',
+        \ 'Voir → manual.txt et manual.txt'], s:reference)
 endif
 
 function! s:expect_error(command, pattern) abort
@@ -167,9 +170,20 @@ try
     execute "normal! \<C-o>"
     call assert_equal(s:reference, expand('%:p'), 'gf adds a jump back to the reference')
     execute 'edit' fnameescape(s:reference)
-    call assert_true(search('manual\.txt', 'w') > 0)
+    call cursor(3, match(getline(3), 'manual\.txt') + 1)
     normal gf
     call assert_equal(s:ordinary_file, expand('%:p'), 'ordinary filenames still work, even with a title prefix')
+    call assert_equal(['Ordinary manual file'], getline(1, '$'))
+    execute 'edit' fnameescape(s:reference)
+    call cursor(4, match(getline(4), 'manual\.txt') + 1)
+    normal gf
+    let expected = g:notes_slugify ? s:repeated_link_note : s:ordinary_file
+    call assert_equal(expected, expand('%:p'), 'first occurrence is fully inside the note link')
+    execute 'edit' fnameescape(s:reference)
+    call cursor(4, match(getline(4), 'et \zsmanual\.txt') + 3)
+    call assert_equal('manual.txt', expand('<cfile>'))
+    normal gf
+    call assert_equal(s:ordinary_file, expand('%:p'), 'second occurrence is not fully inside the note link')
     call assert_equal(['Ordinary manual file'], getline(1, '$'))
   elseif index(['retitled-on-disk', 'link-retitled-on-disk'], s:scenario) >= 0
     call assert_equal('Draft title', xolox#notes#get_fnames_and_titles(0)[s:original_path])

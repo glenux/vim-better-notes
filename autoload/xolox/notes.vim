@@ -1525,9 +1525,25 @@ function! xolox#notes#follow_slug_link(count) abort
 endfunction
 
 function! s:slug_link_at_cursor(file_token) abort
-  let first = max([line('.') - 2, 1])
-  let cursor_offset = strlen(join(getline(first, line('.')), "\n")) - strlen(getline('.')) + col('.') - 1
-  let text = join(getline(first, line('.') + 2), "\n")
+  let lnum = line('.')
+  let first = max([lnum - 2, 1])
+  let current_line = getline(lnum)
+  let line_offset = strlen(join(getline(first, lnum), "\n")) - strlen(current_line)
+  let column = col('.') - 1
+  let required_start = line_offset + column
+  let required_end = required_start + 1
+  if !empty(a:file_token)
+    " To take priority over native gf, the link must cover the entire
+    " occurrence of <cfile> under the cursor, not an earlier copy of it.
+    let token_start = strridx(current_line, a:file_token, column)
+    let token_end = token_start + strlen(a:file_token)
+    if token_start < 0 || token_end <= column
+      return ''
+    endif
+    let required_start = line_offset + token_start
+    let required_end = line_offset + token_end
+  endif
+  let text = join(getline(first, lnum + 2), "\n")
   let best_span = 0
   let best_exact = 0
   let matches = []
@@ -1537,16 +1553,11 @@ function! s:slug_link_at_cursor(file_token) abort
     endif
     let pattern = '\c' . s:words_to_pattern(title)
     let start = match(text, pattern)
-    while start >= 0 && start <= cursor_offset
+    while start >= 0 && start <= required_start
       let end = matchend(text, pattern, start)
-      if end > cursor_offset
+      if end >= required_end
         let span = end - start
         let link = strpart(text, start, span)
-        " A title fragment inside a literal filename (e.g. Manual in
-        " manual.txt) should not take priority over native file navigation.
-        if !empty(a:file_token) && stridx(link, a:file_token) < 0
-          break
-        endif
         if !s:slug_title_matches(path, title)
           break
         endif
