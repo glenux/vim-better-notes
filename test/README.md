@@ -8,8 +8,10 @@ to its local checkout:
 export VIM_MISC_PATH=/path/to/vim-misc
 vim -Nu NONE -i NONE -n -es -V1 -S test/title-highlight.vim
 vim -Nu NONE -i NONE -n -es -V1 -S test/slug.vim
+vim -Nu NONE -i NONE -n -es -V1 -S test/slug-storage.vim
 nvim --headless -u NONE -i NONE -n -V1 -S test/title-highlight.vim
 nvim --headless -u NONE -i NONE -n -V1 -S test/slug.vim
+nvim --headless -u NONE -i NONE -n -V1 -S test/slug-storage.vim
 ```
 
 Run either command with the editor you have installed, or both to check both
@@ -23,5 +25,8 @@ checks that vim-notes leaves the global setting unchanged. It does not write
 any note files.
 
 `slug.vim` tests filename encoding in isolation: whitespace, literal dashes,
-case, accents and path escaping. It does not open or write notes. A failed
-assertion in either script exits with a nonzero status.
+case, accents and path escaping. It does not open or write notes.
+`slug-storage.vim` uses temporary notes to check title lookup, path selection
+and guarded writes. Its dangling-link check requires `ln` on Unix.
+
+A failed assertion exits with a nonzero status.

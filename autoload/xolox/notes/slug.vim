@@ -1,9 +1,104 @@
 " Filename encoding for slugified note titles.
 
-function! xolox#notes#slug#encode(title, lowercase) abort
-  let slug = substitute(a:title, '\s\+', '-', 'g')
+function! xolox#notes#slug#encode(title, lowercase, slash) abort
+  let slug = a:slash ? substitute(a:title, '\s*/\s*', '--', 'g') : a:title
+  let slug = substitute(slug, '\s\+', '-', 'g')
   if a:lowercase
     let slug = tolower(slug)
   endif
   return xolox#misc#path#encode(slug)
+endfunction
+
+function! xolox#notes#slug#path(directory, title, suffix, lowercase, slash) abort
+  let name = xolox#notes#slug#encode(a:title, a:lowercase, a:slash)
+  if empty(name) || index(['.', '..'], name . a:suffix) >= 0
+    return ''
+  endif
+  " Resolve the directory, not the destination: a link at the destination
+  " must count as an occupied path, even if its target does not exist.
+  return xolox#misc#path#merge(xolox#misc#path#absolute(a:directory), name . a:suffix)
+endfunction
+
+function! xolox#notes#slug#title(path, slash) abort
+  if filereadable(a:path)
+    try
+      let first_line = get(readfile(a:path, '', 1), 0, '')
+      let title = xolox#misc#str#trim(first_line)
+      if !empty(title)
+        return title
+      endif
+    catch /^Vim\%((\a\+)\)\=:E484:/
+      " The file can disappear or become unreadable after filereadable().
+    endtry
+  endif
+  let fallback = xolox#notes#fname_to_title(a:path)
+  " Interpret exactly two dashes, not a longer run. This is only a fallback,
+  " not an inverse of encoding: a literal double dash can have the same slug.
+  return a:slash ? substitute(fallback, '-\{2,}',
+        \ '\=submatch(0) ==# "--" ? " / " : submatch(0)', 'g') : fallback
+endfunction
+
+function! xolox#notes#slug#check_new_path(title, path) abort
+  call s:check_destination(a:title, a:path, 0, 0)
+endfunction
+
+function! s:check_destination(title, path, current_buffer, owns_destination) abort
+  if empty(a:path)
+    throw 'notes.vim: Invalid note title: ' . string(a:title)
+  endif
+  let kind = getftype(a:path)
+  if (a:owns_destination && kind !=# '' && kind !=# 'file')
+        \ || (!a:owns_destination && kind !=# '')
+    throw s:occupied(a:title, a:path)
+  endif
+  for nr in range(1, bufnr('$'))
+    if nr != a:current_buffer && (buflisted(nr) || bufloaded(nr))
+      let name = bufname(nr)
+      if !empty(name) && xolox#misc#path#equals(fnamemodify(name, ':p'), a:path)
+        throw s:occupied(a:title, a:path)
+      endif
+    endif
+  endfor
+endfunction
+
+function! s:occupied(title, path) abort
+  return printf('notes.vim: Cannot use %s for %s: path already occupied.',
+        \ string(a:path), string(a:title))
+endfunction
+
+function! xolox#notes#slug#write(title, proposed_path, saved, bang) abort
+  " The caller supplies the path and title observed at the last read/write,
+  " or {} for a draft. A file appearing at a draft's name is not its source.
+  let current_buffer = bufnr('%')
+  let source = expand('%:p')
+  let owns_source = !empty(a:saved) && a:saved.path ==# source
+  let destination = owns_source && a:saved.title ==# a:title ? source : a:proposed_path
+  let owns_destination = owns_source && source ==# destination
+  call s:check_destination(a:title, destination, current_buffer, owns_destination)
+  execute 'doautocmd <nomodeline> BufWritePre' fnameescape(destination)
+  if bufnr('%') != current_buffer || expand('%:p') !=# source
+    throw 'notes.vim: Note buffer changed during BufWritePre.'
+  endif
+  if xolox#misc#str#trim(getline(1)) !=# a:title
+    throw 'notes.vim: Note title changed during BufWritePre; retry the write.'
+  endif
+  call s:check_destination(a:title, destination, current_buffer, owns_destination)
+
+  " Do not forward the bang to a new path; Vim has its own overwrite check.
+  if source ==# destination
+    execute 'noautocmd write' . (owns_destination ? a:bang : '')
+  else
+    " :saveas changes the buffer name even when it fails to write.
+    execute 'noautocmd keepalt write' fnameescape(destination)
+    execute 'noautocmd keepalt file' fnameescape(destination)
+    setlocal nomodified
+  endif
+
+  let source_kept = 0
+  if owns_source && source !=# destination && getftype(source) !=# ''
+    " Never unlink an alias or a source replaced by a non-regular file.
+    let source_kept = getftype(source) !=# 'file'
+          \ || xolox#misc#path#equals(source, destination) || delete(source) != 0
+  endif
+  return {'path': destination, 'source_kept': source_kept}
 endfunction
