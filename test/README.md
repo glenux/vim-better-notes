@@ -35,8 +35,10 @@ separate temporary notes and index paths. It covers the legacy defaults,
 templates, option combinations, collisions and reopening notes after restart.
 It verifies that `:Note` reopens notes after restart even when their filenames
 start with a dot or match `wildignore`. Opening, following links with `gf`,
-and deletion by title are tested against externally retitled notes. Forced
-writes and deletion are also checked when a loaded note is replaced on disk.
+and deletion by title are tested against externally retitled notes. When a
+word in a note link also names a real file, slug-mode `gf` prefers the link
+without changing legacy navigation or plain filename lookup. Forced writes
+and deletion are also checked when a loaded note is replaced on disk.
 The HTML metadata check uses `cat` as a stand-in for an external Markdown
 renderer when available.
 

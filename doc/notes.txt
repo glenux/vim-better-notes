@@ -442,7 +442,9 @@ affected.
 Opening and saving an existing note without changing its title keeps its
 current path. Looking up a title with |:Note| or |:DeleteNote|, or following
 a note link with |gf|, refreshes the catalog so a title edited on disk is
-found at its existing path.
+found at its existing path. In normal mode, |gf| prefers an unambiguous
+note link over a file named by a word of that link. Ordinary filenames
+still use Vim's file lookup.
 The catalog includes filenames beginning with a dot and does not apply
 Vim's 'wildignore' filter. On Unix, hidden subdirectories are not searched
 unless configured in |g:notes_directories|.

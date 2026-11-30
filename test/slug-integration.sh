@@ -6,7 +6,8 @@ root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 
 for scenario in legacy inert base lower slash both restart retitled-on-disk \
-    link-retitled-on-disk delete-retitled-on-disk read-replacement delete-replacement disabled-after \
+    link-retitled-on-disk link-path-collision legacy-link-path-collision \
+    delete-retitled-on-disk read-replacement delete-replacement disabled-after \
     environment explicit disabled-template missing; do
     log="$root/$scenario.log"
     if NOTES_TEST_ROOT="$root" NOTES_TEST_CASE="$scenario" \

@@ -30,7 +30,7 @@ if s:shared
 endif
 
 if index(['base', 'lower', 'slash', 'both', 'restart', 'retitled-on-disk',
-      \ 'link-retitled-on-disk', 'delete-retitled-on-disk',
+      \ 'link-retitled-on-disk', 'link-path-collision', 'delete-retitled-on-disk',
       \ 'read-replacement', 'delete-replacement'], s:scenario) >= 0
   let g:notes_slugify = 1
 endif
@@ -103,6 +103,16 @@ elseif s:scenario ==# 'delete-retitled-on-disk'
   call writefile(['Draft title', 'Original body'], s:delete_path)
   call writefile(['Another note', 'Keep this file'], s:other_path)
   call writefile(['Different title', 'Keep this file too'], s:ambiguous_path)
+elseif s:scenario =~# 'link-path-collision$'
+  let s:link_note = s:dir . '/stored-note.TXT'
+  let s:competing_file = s:root . '/syntax'
+  let s:ordinary_file = s:root . '/manual.txt'
+  let s:reference = s:dir . '/Reference.TXT'
+  call writefile(['Guide de syntax avancé', 'Note body'], s:link_note)
+  call writefile(['Manual', 'A different note'], s:dir . '/manual-note.TXT')
+  call writefile(['Ordinary syntax file'], s:competing_file)
+  call writefile(['Ordinary manual file'], s:ordinary_file)
+  call writefile(['Reference', 'See Guide de syntax avancé here.', 'Open manual.txt here.'], s:reference)
 endif
 
 function! s:expect_error(command, pattern) abort
@@ -146,6 +156,21 @@ try
     call assert_false(&modified)
   elseif s:scenario ==# 'missing'
     call s:expect_error('Note', 'E484:.*missing model')
+  elseif s:scenario =~# 'link-path-collision$'
+    execute 'lcd' fnameescape(s:root)
+    execute 'edit' fnameescape(s:reference)
+    call assert_true(search('syntax', 'w') > 0)
+    normal gf
+    let expected = g:notes_slugify ? s:link_note : s:competing_file
+    call assert_equal(expected, expand('%:p'), 'gf priority when the word also names a file')
+    call assert_equal(readfile(expected), getline(1, '$'))
+    execute "normal! \<C-o>"
+    call assert_equal(s:reference, expand('%:p'), 'gf adds a jump back to the reference')
+    execute 'edit' fnameescape(s:reference)
+    call assert_true(search('manual\.txt', 'w') > 0)
+    normal gf
+    call assert_equal(s:ordinary_file, expand('%:p'), 'ordinary filenames still work, even with a title prefix')
+    call assert_equal(['Ordinary manual file'], getline(1, '$'))
   elseif index(['retitled-on-disk', 'link-retitled-on-disk'], s:scenario) >= 0
     call assert_equal('Draft title', xolox#notes#get_fnames_and_titles(0)[s:original_path])
     call assert_equal(['Draft title'], get(xolox#notes#tags#load_index(), 'topic', []))

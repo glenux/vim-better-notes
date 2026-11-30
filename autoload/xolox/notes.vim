@@ -1490,7 +1490,7 @@ endfunction
 function! xolox#notes#include_expr(fname) " {{{3
   " Translate string {fname} to absolute filename of note.
   if get(g:, 'notes_slugify', 0)
-    return s:slug_link_at_cursor()
+    return s:slug_link_at_cursor('')
   endif
   " TODO Use inputlist() when more than one note matches?!
   let notes = copy(xolox#notes#get_fnames_and_titles(1))
@@ -1513,7 +1513,18 @@ function! xolox#notes#include_expr(fname) " {{{3
   return ''
 endfunction
 
-function! s:slug_link_at_cursor() abort
+function! xolox#notes#follow_slug_link(count) abort
+  " Native gf tries the literal filename before evaluating 'includeexpr'.
+  let path = a:count <= 1 ? s:slug_link_at_cursor(expand('<cfile>')) : ''
+  if empty(path)
+    execute 'normal! ' . (a:count > 0 ? a:count : '') . 'gf'
+  else
+    normal! m'
+    execute 'edit' fnameescape(path)
+  endif
+endfunction
+
+function! s:slug_link_at_cursor(file_token) abort
   let first = max([line('.') - 2, 1])
   let cursor_offset = strlen(join(getline(first, line('.')), "\n")) - strlen(getline('.')) + col('.') - 1
   let text = join(getline(first, line('.') + 2), "\n")
@@ -1529,11 +1540,17 @@ function! s:slug_link_at_cursor() abort
     while start >= 0 && start <= cursor_offset
       let end = matchend(text, pattern, start)
       if end > cursor_offset
+        let span = end - start
+        let link = strpart(text, start, span)
+        " A title fragment inside a literal filename (e.g. Manual in
+        " manual.txt) should not take priority over native file navigation.
+        if !empty(a:file_token) && stridx(link, a:file_token) < 0
+          break
+        endif
         if !s:slug_title_matches(path, title)
           break
         endif
-        let span = end - start
-        let exact = s:normalize_ws(strpart(text, start, span)) ==# s:normalize_ws(title)
+        let exact = s:normalize_ws(link) ==# s:normalize_ws(title)
         if span > best_span || (span == best_span && exact > best_exact)
           let matches = []
           let best_span = span

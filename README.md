@@ -84,10 +84,11 @@ let g:notes_slugify_slash = 1
 With slugification enabled, opening and saving an existing note without a
 title change keeps its current path. Looking up a title with `:Note` or
 `:DeleteNote`, or following a note link with `gf`, refreshes the catalog so a
-title edited on disk is found at its existing path. The catalog includes
-filenames that start with a dot and does not apply Vim's `wildignore` filter.
-On Unix, hidden subdirectories are not searched unless configured as note
-directories.
+title edited on disk is found at its existing path. In normal mode, `gf`
+prefers an unambiguous note link over a file named by a word of that link.
+Ordinary filenames still use Vim's file lookup. The catalog includes filenames
+that start with a dot and does not apply Vim's `wildignore` filter. On Unix,
+hidden subdirectories are not searched unless configured as note directories.
 Changing the title in Vim and writing the note can rename it. A collision,
 such as `Projet / Alpha` and `Projet--Alpha` with
 slash conversion enabled, is rejected even with `:write!`. Writes also stop
