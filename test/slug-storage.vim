@@ -1,4 +1,4 @@
-" Exercise slug storage before it is wired to the plugin's commands.
+" Exercise slug storage independently of the plugin's commands.
 set nomodeline encoding=utf-8 hidden
 if !filereadable($VIM_MISC_PATH . '/autoload/xolox/misc.vim')
   echoerr 'Set VIM_MISC_PATH to the vim-misc checkout'

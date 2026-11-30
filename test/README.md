@@ -12,6 +12,8 @@ vim -Nu NONE -i NONE -n -es -V1 -S test/slug-storage.vim
 nvim --headless -u NONE -i NONE -n -V1 -S test/title-highlight.vim
 nvim --headless -u NONE -i NONE -n -V1 -S test/slug.vim
 nvim --headless -u NONE -i NONE -n -V1 -S test/slug-storage.vim
+sh test/slug-integration.sh vim -Nu NONE -i NONE -n -es -V1
+sh test/slug-integration.sh nvim --headless -u NONE -i NONE -n -V1
 ```
 
 Run either command with the editor you have installed, or both to check both
@@ -28,5 +30,10 @@ any note files.
 case, accents and path escaping. It does not open or write notes.
 `slug-storage.vim` uses temporary notes to check title lookup, path selection
 and guarded writes. Its dangling-link check requires `ln` on Unix.
+`slug-integration.sh` runs the real plugin in isolated editor sessions, with
+separate temporary notes and index paths. It covers the legacy defaults,
+templates, option combinations, collisions and reopening notes after restart.
+The HTML metadata check uses `cat` as a stand-in for an external Markdown
+renderer when available.
 
 A failed assertion exits with a nonzero status.

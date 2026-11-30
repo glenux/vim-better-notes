@@ -1,0 +1,218 @@
+" Run through test/slug-integration.sh, with a fresh process for every scenario.
+set nomodeline encoding=utf-8 hidden
+if !filereadable($VIM_MISC_PATH . '/autoload/xolox/misc.vim')
+      \ || empty($NOTES_TEST_ROOT) || !isdirectory($NOTES_TEST_ROOT)
+      \ || $NOTES_TEST_CASE !~# '^[a-z-]\+$'
+  echoerr 'Run through test/slug-integration.sh with VIM_MISC_PATH set'
+  cquit
+endif
+execute 'set runtimepath^=' . fnameescape($VIM_MISC_PATH)
+execute 'set runtimepath^=' . fnameescape(getcwd())
+let s:scenario = $NOTES_TEST_CASE
+let s:shared = index(['both', 'restart', 'disabled-after'], s:scenario) >= 0
+let s:root = $NOTES_TEST_ROOT . '/' . (s:shared ? 'shared' : s:scenario)
+let s:dir = s:root . '/Notes Avec Espaces'
+let s:title = 'Projet Étude / Alpha'
+let s:both_filename = s:dir . '/projet-étude--alpha.TXT'
+let s:historical = s:dir . '/Note Historique.TXT'
+call mkdir(s:dir, 'p')
+let g:notes_directories = [s:dir]
+let g:notes_suffix = '.TXT'
+let g:notes_tagsindex = s:root . '/tags.txt'
+let g:notes_recentindex = s:root . '/recent.txt'
+let g:notes_indexfile = s:root . '/search.pickle'
+let $VIM_NOTES_TEMPLATE = ''
+
+if index(['base', 'lower', 'slash', 'both', 'restart'], s:scenario) >= 0
+  let g:notes_slugify = 1
+endif
+if index(['inert', 'lower', 'both', 'restart', 'disabled-after'], s:scenario) >= 0
+  let g:notes_slugify_lowercase = 1
+endif
+if index(['inert', 'slash', 'both', 'restart', 'disabled-after'], s:scenario) >= 0
+  let g:notes_slugify_slash = 1
+endif
+let g:notes_title_sync = s:scenario ==# 'restart' ? 'rename_file' : 'no'
+
+if index(['environment', 'explicit', 'disabled-template'], s:scenario) >= 0
+  let $VIM_NOTES_TEMPLATE = s:root . '/environment model'
+  call writefile(['ENV title', 'ENV body'], $VIM_NOTES_TEMPLATE)
+endif
+if s:scenario ==# 'explicit'
+  let g:notes_new_note_template = s:root . '/explicit model'
+  call writefile(['Explicit title', 'Explicit body'], g:notes_new_note_template)
+elseif s:scenario ==# 'disabled-template'
+  let g:notes_new_note_template = ''
+elseif s:scenario ==# 'missing'
+  let g:notes_new_note_template = s:root . '/missing model'
+elseif s:scenario ==# 'both'
+  call writefile(['Note Historique', 'Historical text'], s:historical)
+  call writefile(["topic\tstale-legacy-entry"], g:notes_tagsindex)
+elseif s:scenario ==# 'restart'
+  call writefile(['', 'This second line is not the title'], s:dir . '/fichier--sans-titre.TXT')
+  call writefile(['Literal--Title'], s:dir . '/literal--title.TXT')
+  call writefile(['Duplicate'], s:dir . '/dup-one.TXT')
+  call writefile(['Duplicate'], s:dir . '/dup-two.TXT')
+endif
+
+function! s:expect_error(command, pattern) abort
+  try
+    execute a:command
+    call assert_report('Expected failure: ' . a:command . ' (' . a:pattern . ')')
+  catch
+    call assert_match(a:pattern, v:exception, a:command)
+  endtry
+endfunction
+
+function! s:check_help() abort
+  let completions = xolox#notes#cmd_complete('', 'Note Note taking ', 17)
+  for title in ['Note taking syntax', 'Note taking commands']
+    call assert_true(has_key(xolox#notes#get_fnames_and_titles(1), g:notes_shadowdir . '/' . title))
+    call assert_true(index(completions, split(title)[-1]) >= 0, 'help completion: ' . title)
+    Note
+    call assert_equal('New note', getline(1))
+    call assert_false(&modified)
+    let draft = bufnr('%')
+    call assert_true(search('Note \zstaking ' . split(title)[-1], 'w') > 0)
+    normal gf
+    call assert_equal(g:notes_shadowdir . '/' . title, expand('%:p'), 'gf: ' . title)
+    call assert_equal(title, getline(1))
+    execute 'bwipeout!' draft
+  endfor
+endfunction
+
+try
+  filetype plugin on
+  runtime plugin/notes.vim
+  if s:scenario ==# 'environment'
+    Note
+    call assert_equal(['ENV title', 'ENV body'], getline(1, '$'))
+  elseif s:scenario ==# 'explicit'
+    Note
+    call assert_equal(['Explicit title', 'Explicit body'], getline(1, '$'))
+  elseif s:scenario ==# 'disabled-template'
+    Note
+    call assert_equal(['New note'], getline(1, '$'))
+    call assert_false(&modified)
+  elseif s:scenario ==# 'missing'
+    call s:expect_error('Note', 'E484:.*missing model')
+  elseif s:scenario ==# 'restart'
+    let titles = xolox#notes#get_titles(0)
+    call assert_true(index(titles, s:title) >= 0, 'read title after restart')
+    call assert_true(index(titles, 'Note Historique') >= 0, 'historical title after restart')
+    call assert_true(index(titles, 'fichier / sans-titre') >= 0, 'fallback decodes --')
+    call assert_true(index(titles, 'Literal--Title') >= 0, 'stored -- is literal')
+    call assert_true(index(xolox#notes#cmd_complete('Étude', 'Note Étude', 11), s:title) >= 0)
+    execute 'Note' s:title
+    call assert_equal(s:both_filename, expand('%:p'))
+    call assert_equal([s:title, '@topic body'], getline(1, '$'), 'existing note not templated')
+    execute 'edit note:' . fnameescape(s:title)
+    call assert_equal(s:both_filename, expand('%:p'), 'note: protocol')
+    enew
+    call setline(1, ['Reference', 'Read Projet Étude', '/ Alpha here.'])
+    call xolox#notes#set_filetype()
+    call search('Étude', 'w')
+    normal gf
+    call assert_equal(s:both_filename, expand('%:p'), 'wrapped gf link')
+    call assert_equal([s:title], get(xolox#notes#tags#load_index(), 'topic', []))
+    ShowTaggedNotes
+    call assert_true(search('Projet Étude / Alpha (last edited ', 'w') > 0)
+    call assert_false(getline('.') =~# 'last edited unknown')
+    bwipeout!
+    call s:expect_error('DeleteNote Duplicate', 'without a unique existing note')
+    call assert_true(filereadable(s:dir . '/dup-one.TXT') && filereadable(s:dir . '/dup-two.TXT'))
+    Note Note Historique
+    call assert_equal(s:historical, expand('%:p'))
+    call setline(2, 'historical path, new body')
+    write
+    call assert_equal(s:historical, expand('%:p'))
+    call assert_false(filereadable(s:dir . '/note-historique.TXT'))
+    if executable('cat')
+      let g:notes_markdown_program = 'cat'
+      let g:notes_html_template = s:root . '/export model'
+      call writefile(['{{filename}}'], g:notes_html_template)
+      NoteToHtml split
+      call assert_equal(s:historical, getline(1), 'HTML reports actual filename')
+      close
+    endif
+    call setline(1, 'Historique renommée')
+    write!
+    let s:renamed = s:dir . '/historique-renommée.TXT'
+    call assert_equal(s:renamed, expand('%:p'))
+    call assert_false(filereadable(s:historical))
+    call assert_equal('', xolox#notes#path_for_title('Note Historique'))
+    call assert_equal(s:renamed, xolox#notes#path_for_title('Historique renommée'))
+    DeleteNote Historique renommée
+    call assert_false(filereadable(s:renamed))
+    call assert_true(filereadable(s:both_filename))
+  elseif s:scenario ==# 'disabled-after'
+    call assert_false(g:notes_slugify)
+    call assert_true(index(xolox#notes#get_titles(0), s:title) < 0, 'legacy lookup uses the filename')
+    execute 'edit' fnameescape(s:both_filename)
+    call assert_equal(s:title, getline(1))
+    call assert_true(filereadable(s:both_filename), 'turning slug mode off does not rename files')
+  else
+    if index(['legacy', 'both'], s:scenario) >= 0
+      call s:check_help()
+    endif
+    let expected = {
+          \ 'legacy': 'Projet Étude %2f Alpha.TXT',
+          \ 'inert': 'Projet Étude %2f Alpha.TXT',
+          \ 'base': 'Projet-Étude-%2f-Alpha.TXT',
+          \ 'lower': 'projet-étude-%2f-alpha.TXT',
+          \ 'slash': 'Projet-Étude--Alpha.TXT',
+          \ 'both': 'projet-étude--alpha.TXT'}
+    execute 'Note' s:title
+    call assert_equal(s:dir . '/' . expected[s:scenario], expand('%:p'))
+    call assert_equal(s:title, getline(1))
+    call assert_true(line('$') > 1, 'explicit title keeps the rest of the model')
+    silent %delete _
+    call setline(1, [s:title, '@topic body'])
+    write
+    call assert_equal([s:title, '@topic body'], readfile(s:dir . '/' . expected[s:scenario]))
+    call assert_false(&modified)
+    if s:scenario ==# 'both'
+      let s:occupied_title = 'Projet-Étude--Alpha'
+      call s:expect_error('Note ' . s:occupied_title, 'path already occupied')
+      call s:expect_error('Note PROJET ÉTUDE / ALPHA', 'path already occupied')
+      call assert_equal(s:both_filename, expand('%:p'), 'collision does not switch buffers')
+      Note Autre note
+      call setline(1, s:occupied_title)
+      call s:expect_error('write!', 'path already occupied')
+      bwipeout!
+      Note Brouillon
+      call writefile(['External note'], expand('%:p'))
+      call s:expect_error('write!', 'path already occupied')
+      call assert_equal(['External note'], readfile(expand('%:p')))
+      Note Note Historique
+      call setline(1, s:occupied_title)
+      call s:expect_error('write!', 'path already occupied')
+      call assert_equal(['Note Historique', 'Historical text'], readfile(s:historical))
+      call assert_equal([s:title, '@topic body'], readfile(s:both_filename))
+      call s:expect_error('Note! ' . s:occupied_title, 'path already occupied')
+      IndexTaggedNotes
+      call assert_equal([s:title], get(xolox#notes#tags#load_index(), 'topic', []))
+      call assert_equal(["topic\tstale-legacy-entry"], readfile(g:notes_tagsindex))
+      Note Temp note
+      write
+      let s:replaced = expand('%:p')
+      call writefile(['External replacement'], s:replaced)
+      call setline(2, 'Local edit')
+      call s:expect_error('write!', 'path already occupied')
+      enew
+      call s:expect_error('Note Temp note', 'path already occupied')
+      call s:expect_error('DeleteNote Temp note', 'without a unique existing note')
+      call assert_equal(['External replacement'], readfile(s:replaced))
+    endif
+  endif
+catch
+  call add(v:errors, v:exception . ' at ' . v:throwpoint)
+endtry
+
+if !empty(v:errors)
+  for s:error in v:errors
+    echomsg s:error
+  endfor
+  cquit
+endif
+qa!

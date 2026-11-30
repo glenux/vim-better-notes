@@ -20,22 +20,39 @@ function! xolox#notes#slug#path(directory, title, suffix, lowercase, slash) abor
 endfunction
 
 function! xolox#notes#slug#title(path, slash) abort
-  if filereadable(a:path)
-    try
-      let first_line = get(readfile(a:path, '', 1), 0, '')
-      let title = xolox#misc#str#trim(first_line)
-      if !empty(title)
-        return title
-      endif
-    catch /^Vim\%((\a\+)\)\=:E484:/
-      " The file can disappear or become unreadable after filereadable().
-    endtry
+  let title = s:stored_title(a:path)
+  if !empty(title)
+    return title
   endif
   let fallback = xolox#notes#fname_to_title(a:path)
   " Interpret exactly two dashes, not a longer run. This is only a fallback,
   " not an inverse of encoding: a literal double dash can have the same slug.
   return a:slash ? substitute(fallback, '-\{2,}',
         \ '\=submatch(0) ==# "--" ? " / " : submatch(0)', 'g') : fallback
+endfunction
+
+function! s:stored_title(path) abort
+  if filereadable(a:path)
+    try
+      let first_line = get(readfile(a:path, '', 1), 0, '')
+      return xolox#misc#str#trim(first_line)
+    catch /^Vim\%((\a\+)\)\=:E484:/
+      " The file can disappear or become unreadable after filereadable().
+    endtry
+  endif
+  return ''
+endfunction
+
+function! s:source_replaced(path, saved_title) abort
+  let kind = getftype(a:path)
+  if empty(kind)
+    return 0
+  endif
+  if kind !=# 'file'
+    return 1
+  endif
+  let title = s:stored_title(a:path)
+  return !empty(title) && title !=# a:saved_title
 endfunction
 
 function! xolox#notes#slug#check_new_path(title, path) abort
@@ -74,6 +91,9 @@ function! xolox#notes#slug#write(title, proposed_path, saved, bang) abort
   let owns_source = !empty(a:saved) && a:saved.path ==# source
   let destination = owns_source && a:saved.title ==# a:title ? source : a:proposed_path
   let owns_destination = owns_source && source ==# destination
+  if owns_source && s:source_replaced(source, a:saved.title)
+    throw s:occupied(a:title, source)
+  endif
   call s:check_destination(a:title, destination, current_buffer, owns_destination)
   execute 'doautocmd <nomodeline> BufWritePre' fnameescape(destination)
   if bufnr('%') != current_buffer || expand('%:p') !=# source
@@ -81,6 +101,9 @@ function! xolox#notes#slug#write(title, proposed_path, saved, bang) abort
   endif
   if xolox#misc#str#trim(getline(1)) !=# a:title
     throw 'notes.vim: Note title changed during BufWritePre; retry the write.'
+  endif
+  if owns_source && s:source_replaced(source, a:saved.title)
+    throw s:occupied(a:title, source)
   endif
   call s:check_destination(a:title, destination, current_buffer, owns_destination)
 
@@ -97,7 +120,7 @@ function! xolox#notes#slug#write(title, proposed_path, saved, bang) abort
   let source_kept = 0
   if owns_source && source !=# destination && getftype(source) !=# ''
     " Never unlink an alias or a source replaced by a non-regular file.
-    let source_kept = getftype(source) !=# 'file'
+    let source_kept = s:source_replaced(source, a:saved.title)
           \ || xolox#misc#path#equals(source, destination) || delete(source) != 0
   endif
   return {'path': destination, 'source_kept': source_kept}

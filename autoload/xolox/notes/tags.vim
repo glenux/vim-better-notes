@@ -9,11 +9,18 @@ if !exists('s:currently_tagged_notes')
   let s:last_disk_sync = 0 " Whether the on-disk representation of the tags has been read.
   let s:buffer_name = 'Tagged Notes' " The buffer name for the list of tagged notes.
   let s:loading_index = 0
+  let s:slug_index_ready = 0
 endif
 
 function! xolox#notes#tags#load_index() " {{{1
   if s:loading_index
     " Guard against recursive calls.
+    return s:currently_tagged_notes
+  endif
+  if get(g:, 'notes_slugify', 0)
+    if !s:slug_index_ready
+      call s:create_slug_index()
+    endif
     return s:currently_tagged_notes
   endif
   let starttime = xolox#misc#timer#start()
@@ -40,6 +47,10 @@ function! xolox#notes#tags#load_index() " {{{1
 endfunction
 
 function! xolox#notes#tags#create_index() " {{{1
+  if get(g:, 'notes_slugify', 0)
+    call s:create_slug_index()
+    return
+  endif
   let exists = filereadable(expand(g:notes_tagsindex))
   let starttime = xolox#misc#timer#start()
   let filenames = xolox#notes#get_fnames(0)
@@ -59,7 +70,36 @@ function! xolox#notes#tags#create_index() " {{{1
   endif
 endfunction
 
+function! s:create_slug_index() abort
+  " The legacy on-disk index stores filename-derived titles. Leave it usable
+  " when slugification is turned off, and rebuild the slug index in memory.
+  let s:loading_index = 1
+  let s:slug_index_ready = 0
+  let s:currently_tagged_notes = {}
+  try
+    for [filename, title] in items(xolox#notes#get_fnames_and_titles(0))
+      if filereadable(filename)
+        try
+          call xolox#notes#tags#scan_note(title, join(readfile(filename), "\n"))
+        catch /^Vim\%((\a\+)\)\=:E484:/
+          " A file removed while scanning must not break tag completion.
+        endtry
+      endif
+    endfor
+    let s:slug_index_ready = 1
+  finally
+    let s:loading_index = 0
+  endtry
+endfunction
+
+function! xolox#notes#tags#invalidate_slug_index() abort
+  let s:slug_index_ready = 0
+endfunction
+
 function! xolox#notes#tags#save_index() " {{{1
+  if get(g:, 'notes_slugify', 0)
+    return 1
+  endif
   let indexfile = expand(g:notes_tagsindex)
   let existingfile = filereadable(indexfile)
   let nothingchanged = (s:currently_tagged_notes == s:previously_tagged_notes)
@@ -152,6 +192,13 @@ function! xolox#notes#tags#show_tags(minsize) " {{{1
     endif
     " Format the results as a note.
     let bullet = xolox#notes#get_bullet('*')
+    let slugify = get(g:, 'notes_slugify', 0)
+    let dates = {}
+    if slugify
+      for [path, title] in items(xolox#notes#get_fnames_and_titles(0))
+        let dates[title] = has_key(dates, title) ? -1 : getftime(path)
+      endfor
+    endif
     for group in grouped_notes
       let tagname = group['name']
       let friendly_name = xolox#notes#tags#friendly_name(tagname)
@@ -159,7 +206,8 @@ function! xolox#notes#tags#show_tags(minsize) " {{{1
       if numnotes >= a:minsize
         call extend(lines, ['', printf('# %s (%i note%s)', friendly_name, numnotes, numnotes == 1 ? '' : 's'), ''])
         for title in group['notes']
-          let lastmodified = xolox#notes#friendly_date(getftime(xolox#notes#title_to_fname(title)))
+          let timestamp = slugify ? get(dates, title, -1) : getftime(xolox#notes#title_to_fname(title))
+          let lastmodified = slugify && timestamp < 0 ? 'unknown' : xolox#notes#friendly_date(timestamp)
           call add(lines, ' ' . bullet . ' ' . title . ' (last edited ' . lastmodified . ')')
         endfor
       endif
