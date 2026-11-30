@@ -59,8 +59,10 @@ let b:undo_ftplugin .= ' | execute "iunmap <buffer> @"'
 set completeopt+=longest
 
 " Change double-dash to em-dash as it is typed. {{{1
-inoremap <buffer> <expr> -- xolox#notes#insert_em_dash()
-let b:undo_ftplugin .= ' | execute "iunmap <buffer> --"'
+if get(g:, 'notes_map_em_dash', 1)
+  inoremap <buffer> <expr> -- xolox#notes#insert_em_dash()
+  let b:undo_ftplugin .= ' | execute "iunmap <buffer> --"'
+endif
 
 " Change plain quotes to curly quotes as they're typed. {{{1
 inoremap <buffer> <expr> ' xolox#notes#insert_quote("'")
@@ -87,8 +89,10 @@ if g:notes_smart_quotes
 endif
 
 " Format three asterisks as a horizontal ruler. {{{1
-inoremap <buffer> *** <C-o>:call xolox#notes#insert_ruler()<CR>
-let b:undo_ftplugin .= ' | execute "iunmap <buffer> ***"'
+if get(g:, 'notes_map_ruler', 1)
+  inoremap <buffer> *** <C-o>:call xolox#notes#insert_ruler()<CR>
+  let b:undo_ftplugin .= ' | execute "iunmap <buffer> ***"'
+endif
 
 " Indent list items using <Tab> and <Shift-Tab>? {{{1
 if g:notes_tab_indents

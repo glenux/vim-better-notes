@@ -67,7 +67,7 @@ function! xolox#notes#init() " {{{1
       " Command line override.
       let g:notes_new_note_template = xolox#misc#path#absolute($VIM_NOTES_TEMPLATE)
     else
-      let g:notes_new_note_template = xolox#misc#path#merge(g:notes_shadowdir, 'New-note')
+      let g:notes_new_note_template = xolox#misc#path#merge(g:notes_shadowdir, 'New note')
     endif
   endif
   " Define the default location of the template for HTML conversion.
@@ -148,7 +148,8 @@ function! xolox#notes#edit(bang, title) abort " {{{1
   " Edit an existing note or create a new one with the :Note command.
   let starttime = xolox#misc#timer#start()
   let title = xolox#misc#str#trim(a:title)
-  if title != ''
+  let has_title = title != ''
+  if has_title
     let fname = xolox#notes#select(title)
     if fname != ''
       call xolox#misc#msg#debug("notes.vim %s: Editing existing note: %s", g:xolox#notes#version, fname)
@@ -161,20 +162,28 @@ function! xolox#notes#edit(bang, title) abort " {{{1
       return
     endif
   else
-    let title = 'New-note'
+    let title = 'New note'
   endif
   " At this point we're dealing with a new note.
   let fname = xolox#notes#title_to_fname(title)
   noautocmd execute 'edit' . a:bang fnameescape(fname)
-  if line('$') == 1 && getline(1) == ''
+  let empty_buffer = line('$') == 1 && getline(1) == ''
+  if empty_buffer && g:notes_new_note_template != ''
     execute 'silent read' fnameescape(g:notes_new_note_template)
-    1delete
+    " In Ex mode :read can remove the initial empty line itself.
+    if line('$') > 1 && line("']") == line('$') && getline(1) == ''
+      1delete _
+    endif
     if !xolox#notes#unicode_enabled()
       call s:transcode_utf8_latin1()
     endif
     setlocal nomodified
+  elseif empty_buffer && !has_title
+    let was_modified = &l:modified
+    call setline(1, title)
+    let &l:modified = was_modified
   endif
-  if title != 'New-note'
+  if has_title
     call setline(1, title)
   endif
   call xolox#notes#set_filetype()
@@ -831,7 +840,7 @@ if !exists('s:cache_mtime')
   let s:cached_titles = []
   let s:cached_pairs = {}
   let s:cache_mtime = 0
-  let s:shadow_notes = ['New-note', 'Note-taking-commands', 'Note-taking-syntax']
+  let s:shadow_notes = ['New note', 'Note taking commands', 'Note taking syntax']
 endif
 
 function! xolox#notes#get_fnames(include_shadow_notes) " {{{3
@@ -988,7 +997,7 @@ function! xolox#notes#insert_ruler() " {{{3
   let line1 = prevnonblank(lnum)
   let line2 = nextnonblank(lnum)
   if line1 < lnum && line2 > lnum
-    execute printf('%i,%idelete', line1 + 1, line2 - 1)
+    execute printf('%i,%idelete _', line1 + 1, line2 - 1)
   endif
   call append(line1, ['', g:notes_ruler_text, ''])
 endfunction
@@ -1140,11 +1149,13 @@ function! xolox#notes#highlight_names(force) " {{{3
     if hlexists('notesName')
       syntax clear notesName
     endif
-    let pattern = '\%(' . escape(join(titles, '\|'), '/') . '\)'
+    let pattern = '\%(' . escape(s:note_name_pattern(titles, 3), '/') . '\)'
     if g:notes_word_boundaries
       let pattern = '\<' . pattern . '\>'
     endif
-    execute 'syntax match notesName /\c\%>1l' . pattern . '/'
+    " The legacy regexp engine can miss multibyte titles; select automatically here.
+    let engine = exists('+regexpengine') ? '\%#=0' : ''
+    execute 'syntax match notesName /' . engine . '\c\%>1l' . pattern . '/'
     let b:notes_names_last_highlighted = localtime()
     call xolox#misc#timer#stop("notes.vim %s: Highlighted note names in %s.", g:xolox#notes#version, starttime)
   endif
@@ -1153,6 +1164,78 @@ endfunction
 function! s:words_to_pattern(words)
   " Quote regex meta characters, enable matching of hard wrapped words.
   return substitute(xolox#misc#escape#pattern(a:words), '\s\+', '\\_s\\+', 'g')
+endfunction
+
+" Build one syntax pattern from the escaped, longest-first title patterns.
+" Sharing prefixes avoids testing the same text for every title during redraw.
+function! s:note_name_pattern(patterns, depth) abort
+  if len(a:patterns) <= 10
+    return join(a:patterns, '\|')
+  endif
+
+  let rows = []
+  for pattern in a:patterns
+    " Keep escaped literals and the whitespace pattern indivisible.
+    let atoms = split(pattern, '\%(\\_s\\+\|\\.\|.\)\zs')
+    if index(atoms, '\n') >= 0
+      " A literal newline can overlap with the whitespace pattern.
+      return join(a:patterns, '\|')
+    endif
+    call add(rows, atoms)
+  endfor
+  return s:note_name_branches(rows, 0, a:depth)
+endfunction
+
+" Emit the pattern for the remaining suffixes, starting at atom {start}.
+" A shared prefix costs no depth; only branching consumes the budget.
+" Keep small groups and groups at the depth limit as flat alternatives.
+function! s:note_name_branches(rows, start, depth) abort
+  if len(a:rows) == 1
+    return join(a:rows[0][a:start :], '')
+  endif
+  let pos = a:start
+  while pos < len(a:rows[0])
+    let atom = a:rows[0][pos]
+    if !empty(filter(copy(a:rows), 'get(v:val, pos, "") !=# atom'))
+      break
+    endif
+    let pos += 1
+  endwhile
+  let prefix = pos == a:start ? '' : join(a:rows[0][a:start : pos - 1], '')
+
+  if a:depth == 0 || len(a:rows) <= 10
+    let tails = map(copy(a:rows), 'join(v:val[pos :], "")')
+    return prefix . '\%(' . join(tails, '\|') . '\)'
+  endif
+
+  let branches = []
+  let groups = {}
+  let terminal = 0
+  for row in a:rows
+    let atom = get(row, pos, '')
+    if empty(atom)
+      let terminal = 1
+    elseif atom ==# '\_s\+' || atom =~# '^\%(\\\)\?[!-~]$'
+      let key = tolower(atom)
+      if !has_key(groups, key)
+        let groups[key] = []
+        call add(branches, [atom, groups[key]])
+      endif
+      call add(groups[key], row)
+    else
+      " Don't reorder an ASCII branch across a non-ASCII alternative.
+      let groups = {}
+      call add(branches, join(row[pos :], ''))
+    endif
+  endfor
+
+  call map(branches, 'type(v:val) == type("") ? v:val'
+        \ . ' : v:val[0] . s:note_name_branches(v:val[1], pos + 1, a:depth - 1)')
+  if terminal
+    " Try longer titles before the title that ends at this prefix.
+    call add(branches, '')
+  endif
+  return prefix . (len(branches) == 1 ? branches[0] : '\%(' . join(branches, '\|') . '\)')
 endfunction
 
 function! s:sort_longest_to_shortest(a, b)
