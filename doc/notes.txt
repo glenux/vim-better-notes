@@ -442,6 +442,8 @@ affected.
 Opening and saving an existing note without changing its title keeps its
 current path. |:Note| refreshes the title catalog before looking up a title,
 so a title edited on disk remains discoverable at its existing path.
+Filenames beginning with a dot are included. On Unix, hidden subdirectories
+are not searched unless configured in |g:notes_directories|.
 Changing the title in Vim and writing the note can rename it. A filename
 collision with another note is rejected even with ':write!'. The
 plug-in also refuses to write if the source changed on disk since it was

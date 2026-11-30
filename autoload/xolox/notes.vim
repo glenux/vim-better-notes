@@ -960,6 +960,14 @@ function! xolox#notes#get_fnames(include_shadow_notes) " {{{3
       let pattern = xolox#misc#path#merge(directory, '**')
       let listing = glob(xolox#misc#path#absolute(pattern))
       call extend(s:cached_fnames, filter(split(listing, '\n'), 'filereadable(v:val)'))
+      if get(g:, 'notes_slugify', 0)
+        " Slug filenames can start with a dot. Match those files explicitly
+        " without recursing into hidden directories.
+        let pattern = xolox#misc#path#merge(directory, '**/.*')
+        let dotfiles = split(glob(xolox#misc#path#absolute(pattern)), '\n')
+        call extend(s:cached_fnames, filter(dotfiles,
+              \ 'filereadable(v:val) && index(s:cached_fnames, v:val) < 0'))
+      endif
     endfor
     let s:have_cached_names = 1
     call xolox#misc#timer#stop('notes.vim %s: Cached note filenames in %s.', g:xolox#notes#version, starttime)

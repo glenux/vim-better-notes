@@ -14,6 +14,7 @@ let s:root = $NOTES_TEST_ROOT . '/' . (s:shared ? 'shared' : s:scenario)
 let s:dir = s:root . '/Notes Avec Espaces'
 let s:title = 'Projet Étude / Alpha'
 let s:both_filename = s:dir . '/projet-étude--alpha.TXT'
+let s:dotfile = s:dir . '/.projet-secret.TXT'
 let s:historical = s:dir . '/Note Historique.TXT'
 call mkdir(s:dir, 'p')
 let g:notes_directories = [s:dir]
@@ -54,6 +55,10 @@ elseif s:scenario ==# 'restart'
   call writefile(['Literal--Title'], s:dir . '/literal--title.TXT')
   call writefile(['Duplicate'], s:dir . '/dup-one.TXT')
   call writefile(['Duplicate'], s:dir . '/dup-two.TXT')
+  call mkdir(s:dir . '/visible', 'p')
+  call mkdir(s:dir . '/.hidden', 'p')
+  call writefile(['.Note imbriquée'], s:dir . '/visible/.note-imbriquée.TXT')
+  call writefile(['Internal file'], s:dir . '/.hidden/internal.TXT')
 elseif s:scenario ==# 'read-replacement'
   let s:read_path = s:dir . '/Read race.TXT'
   let s:read_replacement = s:root . '/Replacement'
@@ -208,6 +213,14 @@ try
     call assert_true(index(titles, 'Note Historique') >= 0, 'historical title after restart')
     call assert_true(index(titles, 'fichier / sans-titre') >= 0, 'fallback decodes --')
     call assert_true(index(titles, 'Literal--Title') >= 0, 'stored -- is literal')
+    call assert_equal(1, count(titles, '.Projet secret'), 'catalog includes saved dotfile once')
+    call assert_true(index(titles, '.Note imbriquée') >= 0, 'catalog includes dotfiles in visible subdirectories')
+    if has('unix')
+      call assert_true(index(titles, 'Internal file') < 0, 'do not traverse hidden subdirectories')
+    endif
+    Note .Projet secret
+    call assert_equal(s:dotfile, expand('%:p'), 'reopen a saved dotfile after restart')
+    call assert_equal(['.Projet secret', 'Private body'], getline(1, '$'))
     call assert_true(index(xolox#notes#cmd_complete('Étude', 'Note Étude', 11), s:title) >= 0)
     execute 'Note' s:title
     call assert_equal(s:both_filename, expand('%:p'))
@@ -261,6 +274,9 @@ try
     call assert_true(filereadable(s:both_filename))
   elseif s:scenario ==# 'disabled-after'
     call assert_false(g:notes_slugify)
+    if has('unix')
+      call assert_true(index(xolox#notes#get_fnames(0), s:dotfile) < 0, 'legacy dotfile discovery remains unchanged')
+    endif
     call assert_true(index(xolox#notes#get_titles(0), s:title) < 0, 'legacy lookup uses the filename')
     execute 'edit' fnameescape(s:both_filename)
     call assert_equal(s:title, getline(1))
@@ -333,6 +349,12 @@ try
       call setline(2, 'reviewed')
       write
       call assert_equal(['Reprise', 'reviewed'], readfile(s:reload))
+      Note .Projet secret
+      silent %delete _
+      call setline(1, ['.Projet secret', 'Private body'])
+      write
+      call assert_equal(s:dotfile, expand('%:p'))
+      call assert_equal(['.Projet secret', 'Private body'], readfile(s:dotfile))
     endif
   endif
 catch
