@@ -1031,7 +1031,7 @@ function! xolox#notes#get_fnames_and_titles(include_shadow_notes) " {{{3
 endfunction
 
 function! s:refresh_slug_catalog(include_shadow_notes) abort
-  " A lookup before creating or deleting a file must use current titles.
+  " Explicit note lookups must use current titles.
   " Reread first lines even when an edit preserves size and mtime.
   let previous = s:cached_pairs
   let s:have_cached_names = 0
@@ -1518,7 +1518,7 @@ function! s:slug_link_at_cursor() abort
   let best_span = 0
   let best_exact = 0
   let matches = []
-  for [path, title] in items(xolox#notes#get_fnames_and_titles(1))
+  for [path, title] in items(s:refresh_slug_catalog(1))
     if empty(title)
       continue
     endif

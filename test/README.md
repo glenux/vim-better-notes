@@ -33,10 +33,10 @@ and guarded writes. Its dangling-link check requires `ln` on Unix.
 `slug-integration.sh` runs the real plugin in isolated editor sessions, with
 separate temporary notes and index paths. It covers the legacy defaults,
 templates, option combinations, collisions and reopening notes after restart.
-It also verifies that `:Note` finds saved dotfile notes after restart,
-that opening and deletion by title find externally retitled notes at their
-original paths, and that forced writes and deletion protect replacement files
-when the note is loaded.
+It also verifies that `:Note` finds saved dotfile notes after restart and that
+opening, following links with `gf`, or deleting by title finds externally
+retitled notes at their original paths. Forced writes and deletion are also
+checked against replacement files when the note is loaded.
 The HTML metadata check uses `cat` as a stand-in for an external Markdown
 renderer when available.
 

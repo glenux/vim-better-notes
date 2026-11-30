@@ -25,7 +25,8 @@ let g:notes_indexfile = s:root . '/search.pickle'
 let $VIM_NOTES_TEMPLATE = ''
 
 if index(['base', 'lower', 'slash', 'both', 'restart', 'retitled-on-disk',
-      \ 'delete-retitled-on-disk', 'read-replacement', 'delete-replacement'], s:scenario) >= 0
+      \ 'link-retitled-on-disk', 'delete-retitled-on-disk',
+      \ 'read-replacement', 'delete-replacement'], s:scenario) >= 0
   let g:notes_slugify = 1
 endif
 if index(['inert', 'lower', 'both', 'restart', 'disabled-after'], s:scenario) >= 0
@@ -78,9 +79,12 @@ elseif s:scenario ==# 'read-replacement'
 elseif s:scenario ==# 'delete-replacement'
   let s:unverified_path = s:dir . '/Unverified.TXT'
   call writefile(['Unverified', 'body'], s:unverified_path)
-elseif s:scenario ==# 'retitled-on-disk'
+elseif index(['retitled-on-disk', 'link-retitled-on-disk'], s:scenario) >= 0
   let s:original_path = s:dir . '/historical-filename.TXT'
   call writefile(['Draft title', '@topic Original body'], s:original_path)
+  if s:scenario ==# 'link-retitled-on-disk'
+    call writefile(['Final', 'A different note'], s:dir . '/short-title.TXT')
+  endif
   let s:keep_mtime = has('unix') && executable('touch')
   if s:keep_mtime
     let s:set_mtime = 'touch -t 200001010000 ' . shellescape(s:original_path)
@@ -137,7 +141,7 @@ try
     call assert_false(&modified)
   elseif s:scenario ==# 'missing'
     call s:expect_error('Note', 'E484:.*missing model')
-  elseif s:scenario ==# 'retitled-on-disk'
+  elseif index(['retitled-on-disk', 'link-retitled-on-disk'], s:scenario) >= 0
     call assert_equal('Draft title', xolox#notes#get_fnames_and_titles(0)[s:original_path])
     call assert_equal(['Draft title'], get(xolox#notes#tags#load_index(), 'topic', []))
     let old_size = getfsize(s:original_path)
@@ -151,17 +155,28 @@ try
     endif
     let new_slug = s:dir . '/Final-title.TXT'
     call assert_false(filereadable(new_slug), 'new slug is free')
-    Note Final title
+    if s:scenario ==# 'link-retitled-on-disk'
+      call setline(1, ['Reference', 'See Final title here.'])
+      call xolox#notes#set_filetype()
+      call assert_true(search('Final', 'w') > 0, 'put the cursor on the new link')
+      normal gf
+    else
+      Note Final title
+    endif
     call assert_equal(s:original_path, expand('%:p'), 'open the retitled note at its original path')
     call assert_equal(['Final title', '@topic Original body'], getline(1, '$'), 'do not open a new template')
     let titles = xolox#notes#get_titles(0)
     call assert_true(index(titles, 'Final title') >= 0, 'update cached title')
     call assert_true(index(titles, 'Draft title') < 0, 'drop stale title')
     call assert_equal(['Final title'], get(xolox#notes#tags#load_index(), 'topic', []), 'refresh tag titles')
-    call setline(2, 'Edited body')
-    write
-    call assert_equal(['Final title', 'Edited body'], readfile(s:original_path))
-    call assert_false(filereadable(new_slug), 'saving must not create a duplicate')
+    if s:scenario ==# 'retitled-on-disk'
+      call setline(2, 'Edited body')
+      write
+      call assert_equal(['Final title', 'Edited body'], readfile(s:original_path))
+      call assert_false(filereadable(new_slug), 'saving must not create a duplicate')
+    else
+      call assert_equal(['Final', 'A different note'], readfile(s:dir . '/short-title.TXT'))
+    endif
   elseif s:scenario ==# 'delete-retitled-on-disk'
     call assert_equal('Draft title', xolox#notes#get_fnames_and_titles(0)[s:delete_path])
     call assert_equal(-1, bufnr(s:delete_path), 'target has never been opened')
