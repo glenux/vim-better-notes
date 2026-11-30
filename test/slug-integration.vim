@@ -23,7 +23,7 @@ let g:notes_recentindex = s:root . '/recent.txt'
 let g:notes_indexfile = s:root . '/search.pickle'
 let $VIM_NOTES_TEMPLATE = ''
 
-if index(['base', 'lower', 'slash', 'both', 'restart', 'read-replacement'], s:scenario) >= 0
+if index(['base', 'lower', 'slash', 'both', 'restart', 'read-replacement', 'delete-replacement'], s:scenario) >= 0
   let g:notes_slugify = 1
 endif
 if index(['inert', 'lower', 'both', 'restart', 'disabled-after'], s:scenario) >= 0
@@ -69,6 +69,9 @@ elseif s:scenario ==# 'read-replacement'
     " Installed before PluginNotes, after Vim populated the buffer.
     autocmd BufReadPost *.TXT call assert_equal(0, rename(s:read_replacement, s:read_path))
   augroup END
+elseif s:scenario ==# 'delete-replacement'
+  let s:unverified_path = s:dir . '/Unverified.TXT'
+  call writefile(['Unverified', 'body'], s:unverified_path)
 endif
 
 function! s:expect_error(command, pattern) abort
@@ -133,6 +136,37 @@ try
     call setline(2, 'reviewed')
     write
     call assert_equal(['Read race', 'reviewed'], readfile(s:read_path), 'reload re-establishes the saved state')
+  elseif s:scenario ==# 'delete-replacement'
+    for [title, bang] in [['Delete current', ''], ['Delete hidden', '!']]
+      let path = s:dir . '/' . title . '.TXT'
+      call writefile([title, 'before'], path)
+      execute 'edit' fnameescape(path)
+      let nr = bufnr('%')
+      let replacement = [title, 'remote']
+      call writefile(replacement, path)
+      let expected_buffer = [title, 'before']
+      if bang ==# '!'
+        call setline(2, 'local edit')
+        let expected_buffer[1] = 'local edit'
+        enew
+      endif
+      let command = bang ==# '!' ? 'DeleteNote! ' . title : 'DeleteNote'
+      call s:expect_error(command, 'Source changed or cannot be verified')
+      call assert_equal(replacement, filereadable(path) ? readfile(path) : [], command . ' preserves replacement')
+      call assert_true(bufloaded(nr), command . ' keeps buffer open')
+      call assert_equal(expected_buffer, getbufline(nr, 1, '$'), command . ' keeps buffer contents')
+      call assert_equal(bang ==# '!' ? 1 : 0, getbufvar(nr, '&modified'), command . ' keeps modified state')
+    endfor
+    if filereadable(path)
+      execute 'buffer' nr
+      edit!
+      call assert_equal(replacement, getline(1, '$'), 'reload reads the replacement')
+      DeleteNote
+      call assert_false(filereadable(path), 'the reloaded note can be deleted')
+    endif
+    execute 'noautocmd edit' fnameescape(s:unverified_path)
+    call s:expect_error('DeleteNote!', 'Source changed or cannot be verified')
+    call assert_equal(['Unverified', 'body'], readfile(s:unverified_path))
   elseif s:scenario ==# 'restart'
     let titles = xolox#notes#get_titles(0)
     call assert_true(index(titles, s:title) >= 0, 'read title after restart')

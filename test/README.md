@@ -34,7 +34,8 @@ and guarded writes. Its dangling-link check requires `ln` on Unix.
 separate temporary notes and index paths. It covers the legacy defaults,
 templates, option combinations, collisions and reopening notes after restart.
 It also verifies that a source replaced by an earlier `BufReadPost` hook cannot
-be overwritten by a forced write.
+be overwritten by a forced write, and that neither form of `:DeleteNote` can
+delete a replacement for a loaded note.
 The HTML metadata check uses `cat` as a stand-in for an external Markdown
 renderer when available.
 

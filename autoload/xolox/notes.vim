@@ -571,6 +571,9 @@ function! s:delete_slug_note(bang, title) abort
     if getbufvar(nr, '&modified') && a:bang !=# '!'
       throw 'notes.vim: Cannot delete a modified note without !: ' . string(filename)
     endif
+    if bufloaded(nr)
+      call xolox#notes#slug#check_source(filename, getbufvar(nr, 'notes_slug_saved', {}))
+    endif
   else
     let nr = -1
   endif

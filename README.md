@@ -86,9 +86,11 @@ title change keeps its current path. Changing the title and writing the note
 can rename it. A collision, such as `Projet / Alpha` and `Projet--Alpha` with
 slash conversion enabled, is rejected even with `:write!`. Writes also stop
 if the source changed on disk since it was opened or last saved, even if its
-title did not change, or if the source cannot be verified. Compare the disk
-copy with your unsaved edits before reloading. The tag index for slug titles
-is rebuilt in memory when needed; the historical index on disk is left untouched.
+title did not change, or if the source cannot be verified. `:DeleteNote` and
+`:DeleteNote!` perform the same check before deleting a note loaded in a
+buffer. Compare the disk copy with your unsaved edits before reloading. The
+tag index for slug titles is rebuilt in memory when needed; the historical
+index on disk is left untouched.
 
 Turning slugification off and restarting does not undo existing filenames.
 The historical title lookup is based on filenames, so some notes may no longer

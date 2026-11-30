@@ -73,10 +73,10 @@ function! s:source_changed(saved) abort
   return empty(fingerprint) || fingerprint !=# a:saved.fingerprint
 endfunction
 
-function! s:check_source(saved) abort
-  if !empty(a:saved) && s:source_changed(a:saved)
+function! xolox#notes#slug#check_source(path, saved) abort
+  if empty(a:saved) || a:saved.path !=# a:path || s:source_changed(a:saved)
     throw printf('notes.vim: Source changed or cannot be verified: %s. Compare before reloading.',
-          \ string(a:saved.path))
+          \ string(a:path))
   endif
 endfunction
 
@@ -117,7 +117,9 @@ function! xolox#notes#slug#write(title, proposed_path, saved, bang) abort
   let owns_source = !empty(saved)
   let destination = owns_source && saved.title ==# a:title ? source : a:proposed_path
   let owns_destination = owns_source && source ==# destination
-  call s:check_source(saved)
+  if owns_source
+    call xolox#notes#slug#check_source(source, saved)
+  endif
   call s:check_destination(a:title, destination, current_buffer, owns_destination)
   execute 'doautocmd <nomodeline> BufWritePre' fnameescape(destination)
   if bufnr('%') != current_buffer || expand('%:p') !=# source
@@ -126,7 +128,9 @@ function! xolox#notes#slug#write(title, proposed_path, saved, bang) abort
   if xolox#misc#str#trim(getline(1)) !=# a:title
     throw 'notes.vim: Note title changed during BufWritePre; retry the write.'
   endif
-  call s:check_source(saved)
+  if owns_source
+    call xolox#notes#slug#check_source(source, saved)
+  endif
   call s:check_destination(a:title, destination, current_buffer, owns_destination)
 
   " Do not forward the bang to a new path; Vim has its own overwrite check.
