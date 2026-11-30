@@ -956,15 +956,17 @@ function! xolox#notes#get_fnames(include_shadow_notes) " {{{3
   " Get list with filenames of all existing notes.
   if !s:have_cached_names
     let starttime = xolox#misc#timer#start()
+    let slugify = get(g:, 'notes_slugify', 0)
     for directory in xolox#notes#find_directories(0)
       let pattern = xolox#misc#path#merge(directory, '**')
-      let listing = glob(xolox#misc#path#absolute(pattern))
+      " File completion filters must not hide a saved slug from title lookup.
+      let listing = glob(xolox#misc#path#absolute(pattern), slugify)
       call extend(s:cached_fnames, filter(split(listing, '\n'), 'filereadable(v:val)'))
-      if get(g:, 'notes_slugify', 0)
+      if slugify
         " Slug filenames can start with a dot. Match those files explicitly
         " without recursing into hidden directories.
         let pattern = xolox#misc#path#merge(directory, '**/.*')
-        let dotfiles = split(glob(xolox#misc#path#absolute(pattern)), '\n')
+        let dotfiles = split(glob(xolox#misc#path#absolute(pattern), 1), '\n')
         call extend(s:cached_fnames, filter(dotfiles,
               \ 'filereadable(v:val) && index(s:cached_fnames, v:val) < 0'))
       endif

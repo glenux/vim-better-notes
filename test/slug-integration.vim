@@ -15,6 +15,8 @@ let s:dir = s:root . '/Notes Avec Espaces'
 let s:title = 'Projet Étude / Alpha'
 let s:both_filename = s:dir . '/projet-étude--alpha.TXT'
 let s:dotfile = s:dir . '/.projet-secret.TXT'
+let s:ignored_slug = s:dir . '/ignored-note.TXT'
+let s:ignore_patterns = 'ignored-note.TXT,.projet-secret.TXT'
 let s:historical = s:dir . '/Note Historique.TXT'
 call mkdir(s:dir, 'p')
 let g:notes_directories = [s:dir]
@@ -23,6 +25,9 @@ let g:notes_tagsindex = s:root . '/tags.txt'
 let g:notes_recentindex = s:root . '/recent.txt'
 let g:notes_indexfile = s:root . '/search.pickle'
 let $VIM_NOTES_TEMPLATE = ''
+if s:shared
+  let &wildignore = s:ignore_patterns
+endif
 
 if index(['base', 'lower', 'slash', 'both', 'restart', 'retitled-on-disk',
       \ 'link-retitled-on-disk', 'delete-retitled-on-disk',
@@ -243,19 +248,25 @@ try
     call s:expect_error('DeleteNote!', 'Source changed or cannot be verified')
     call assert_equal(['Unverified', 'body'], readfile(s:unverified_path))
   elseif s:scenario ==# 'restart'
+    call assert_true(empty(glob(s:ignored_slug)), 'wildignore masks the saved slug in ordinary globbing')
     let titles = xolox#notes#get_titles(0)
     call assert_true(index(titles, s:title) >= 0, 'read title after restart')
     call assert_true(index(titles, 'Note Historique') >= 0, 'historical title after restart')
     call assert_true(index(titles, 'fichier / sans-titre') >= 0, 'fallback decodes --')
     call assert_true(index(titles, 'Literal--Title') >= 0, 'stored -- is literal')
+    call assert_equal(1, count(titles, 'Ignored note'), 'catalog includes saved slug despite wildignore')
     call assert_equal(1, count(titles, '.Projet secret'), 'catalog includes saved dotfile once')
     call assert_true(index(titles, '.Note imbriquée') >= 0, 'catalog includes dotfiles in visible subdirectories')
     if has('unix')
       call assert_true(index(titles, 'Internal file') < 0, 'do not traverse hidden subdirectories')
     endif
+    Note Ignored note
+    call assert_equal(s:ignored_slug, expand('%:p'), 'reopen a slug masked by wildignore after restart')
+    call assert_equal(['Ignored note', 'Saved body'], getline(1, '$'))
     Note .Projet secret
     call assert_equal(s:dotfile, expand('%:p'), 'reopen a saved dotfile after restart')
     call assert_equal(['.Projet secret', 'Private body'], getline(1, '$'))
+    call assert_equal(s:ignore_patterns, &wildignore, 'do not change the editor option')
     call assert_true(index(xolox#notes#cmd_complete('Étude', 'Note Étude', 11), s:title) >= 0)
     execute 'Note' s:title
     call assert_equal(s:both_filename, expand('%:p'))
@@ -309,6 +320,8 @@ try
     call assert_true(filereadable(s:both_filename))
   elseif s:scenario ==# 'disabled-after'
     call assert_false(g:notes_slugify)
+    call assert_true(filereadable(s:ignored_slug))
+    call assert_true(index(xolox#notes#get_fnames(0), s:ignored_slug) < 0, 'legacy discovery still honors wildignore')
     if has('unix')
       call assert_true(index(xolox#notes#get_fnames(0), s:dotfile) < 0, 'legacy dotfile discovery remains unchanged')
     endif
@@ -384,6 +397,12 @@ try
       call setline(2, 'reviewed')
       write
       call assert_equal(['Reprise', 'reviewed'], readfile(s:reload))
+      Note Ignored note
+      silent %delete _
+      call setline(1, ['Ignored note', 'Saved body'])
+      write
+      call assert_equal(s:ignored_slug, expand('%:p'))
+      call assert_equal(['Ignored note', 'Saved body'], readfile(s:ignored_slug))
       Note .Projet secret
       silent %delete _
       call setline(1, ['.Projet secret', 'Private body'])
