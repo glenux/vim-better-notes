@@ -25,7 +25,7 @@ let g:notes_indexfile = s:root . '/search.pickle'
 let $VIM_NOTES_TEMPLATE = ''
 
 if index(['base', 'lower', 'slash', 'both', 'restart', 'retitled-on-disk',
-      \ 'read-replacement', 'delete-replacement'], s:scenario) >= 0
+      \ 'delete-retitled-on-disk', 'read-replacement', 'delete-replacement'], s:scenario) >= 0
   let g:notes_slugify = 1
 endif
 if index(['inert', 'lower', 'both', 'restart', 'disabled-after'], s:scenario) >= 0
@@ -87,6 +87,13 @@ elseif s:scenario ==# 'retitled-on-disk'
     call system(s:set_mtime)
     call assert_equal(0, v:shell_error, 'set fixture timestamp')
   endif
+elseif s:scenario ==# 'delete-retitled-on-disk'
+  let s:delete_path = s:dir . '/historical-filename.TXT'
+  let s:other_path = s:dir . '/Final-title.TXT'
+  let s:ambiguous_path = s:dir . '/Ambiguous.TXT'
+  call writefile(['Draft title', 'Original body'], s:delete_path)
+  call writefile(['Another note', 'Keep this file'], s:other_path)
+  call writefile(['Different title', 'Keep this file too'], s:ambiguous_path)
 endif
 
 function! s:expect_error(command, pattern) abort
@@ -155,6 +162,19 @@ try
     write
     call assert_equal(['Final title', 'Edited body'], readfile(s:original_path))
     call assert_false(filereadable(new_slug), 'saving must not create a duplicate')
+  elseif s:scenario ==# 'delete-retitled-on-disk'
+    call assert_equal('Draft title', xolox#notes#get_fnames_and_titles(0)[s:delete_path])
+    call assert_equal(-1, bufnr(s:delete_path), 'target has never been opened')
+    call writefile(['Final title', 'Original body'], s:delete_path)
+    DeleteNote Final title
+    call assert_false(filereadable(s:delete_path), 'delete the retitled note at its original path')
+    call assert_equal(['Another note', 'Keep this file'], readfile(s:other_path), 'do not delete the guessed slug')
+    let titles = xolox#notes#get_titles(0)
+    call assert_true(index(titles, 'Draft title') < 0 && index(titles, 'Final title') < 0, 'remove deleted note from catalog')
+    call writefile(['Another note', 'Keep this file too'], s:ambiguous_path)
+    call s:expect_error('DeleteNote! Another note', 'without a unique existing note')
+    call assert_equal(['Another note', 'Keep this file'], readfile(s:other_path))
+    call assert_equal(['Another note', 'Keep this file too'], readfile(s:ambiguous_path))
   elseif s:scenario ==# 'read-replacement'
     Note Read race
     autocmd! TestSlugReadReplacement

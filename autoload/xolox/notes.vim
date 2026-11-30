@@ -334,7 +334,7 @@ function! xolox#notes#select(filter) " {{{1
   let notes = {}
   let filter = xolox#misc#str#trim(a:filter)
   if get(g:, 'notes_slugify', 0)
-    let notes = s:refresh_slug_catalog()
+    let notes = s:refresh_slug_catalog(1)
     let exact = filter(copy(notes), 'v:val ==# filter')
     call filter(exact, 's:slug_title_matches(v:key, v:val)')
     if !empty(exact)
@@ -560,7 +560,7 @@ function! xolox#notes#delete(bang, title) " {{{1
 endfunction
 
 function! s:delete_slug_note(bang, title) abort
-  let catalog = xolox#notes#get_fnames_and_titles(0)
+  let catalog = empty(a:title) ? xolox#notes#get_fnames_and_titles(0) : s:refresh_slug_catalog(0)
   let filename = empty(a:title) ? expand('%:p')
         \ : xolox#notes#path_for_title(a:title)
   if !has_key(catalog, filename) || !s:slug_title_matches(filename, catalog[filename])
@@ -1030,8 +1030,8 @@ function! xolox#notes#get_fnames_and_titles(include_shadow_notes) " {{{3
   return pairs
 endfunction
 
-function! s:refresh_slug_catalog() abort
-  " A lookup that can create a file must not miss a title changed on disk.
+function! s:refresh_slug_catalog(include_shadow_notes) abort
+  " A lookup before creating or deleting a file must use current titles.
   " Reread first lines even when an edit preserves size and mtime.
   let previous = s:cached_pairs
   let s:have_cached_names = 0
@@ -1040,7 +1040,7 @@ function! s:refresh_slug_catalog() abort
   let s:cached_fnames = []
   let s:cached_titles = []
   let s:cached_pairs = {}
-  let catalog = xolox#notes#get_fnames_and_titles(1)
+  let catalog = xolox#notes#get_fnames_and_titles(a:include_shadow_notes)
   if previous !=# s:cached_pairs
     let s:cache_mtime = localtime()
     call xolox#notes#tags#invalidate_slug_index()

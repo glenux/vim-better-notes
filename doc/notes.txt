@@ -440,8 +440,8 @@ affected.
   let g:notes_slugify = 1
 <
 Opening and saving an existing note without changing its title keeps its
-current path. |:Note| refreshes the title catalog before looking up a title,
-so a title edited on disk remains discoverable at its existing path.
+current path. |:Note| and |:DeleteNote| refresh the catalog when given a title,
+so a title edited on disk is found at its existing path.
 Filenames beginning with a dot are included. On Unix, hidden subdirectories
 are not searched unless configured in |g:notes_directories|.
 Changing the title in Vim and writing the note can rename it. A filename

@@ -82,9 +82,9 @@ let g:notes_slugify_slash = 1
   literal `--` in a stored title or the insert-mode `--` mapping.
 
 With slugification enabled, opening and saving an existing note without a
-title change keeps its current path. `:Note` refreshes the title catalog
-before looking up a title, so a title edited on disk remains discoverable at
-its existing path. Filenames that start with a dot are included. On Unix,
+title change keeps its current path. `:Note` and `:DeleteNote` refresh the
+catalog when given a title, so a title edited on disk is found at its
+existing path. Filenames that start with a dot are included. On Unix,
 hidden subdirectories are not searched unless configured as note directories.
 Changing the title in Vim and writing the note can rename it. A collision,
 such as `Projet / Alpha` and `Projet--Alpha` with
