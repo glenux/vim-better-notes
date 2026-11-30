@@ -1048,15 +1048,24 @@ function! s:slug_title_matches(path, title) abort
         \ || xolox#notes#slug#title(a:path, g:notes_slugify_slash) ==# a:title
 endfunction
 
-function! xolox#notes#remember_slug_source() abort
-  let path = expand('%:p')
-  if !get(b:, 'notes_slug_notify_draft', 0) && filereadable(path)
-    let b:notes_slug_saved = xolox#notes#slug#saved_state(path, xolox#misc#str#trim(getline(1)))
-    let title = xolox#notes#slug#title(path, g:notes_slugify_slash)
+function! xolox#notes#capture_slug_source(nr, path) abort
+  call setbufvar(a:nr, 'notes_slug_read_start', xolox#notes#slug#saved_state(a:path, ''))
+endfunction
+
+function! xolox#notes#remember_slug_source(nr, path) abort
+  let start = getbufvar(a:nr, 'notes_slug_read_start', {})
+  call setbufvar(a:nr, 'notes_slug_read_start', {})
+  if empty(start) || start.path !=# a:path || getbufvar(a:nr, 'notes_slug_notify_draft', 0)
+    return
+  endif
+  let title = xolox#misc#str#trim(get(getbufline(a:nr, 1), 0, ''))
+  call setbufvar(a:nr, 'notes_slug_saved', xolox#notes#slug#confirm_read(start, title))
+  if filereadable(a:path)
+    let title = xolox#notes#slug#title(a:path, g:notes_slugify_slash)
     let catalog = xolox#notes#get_fnames_and_titles(0)
-    if !has_key(catalog, path) || catalog[path] !=# title
-      call xolox#notes#cache_del(path)
-      call xolox#notes#cache_add(path, title)
+    if !has_key(catalog, a:path) || catalog[a:path] !=# title
+      call xolox#notes#cache_del(a:path)
+      call xolox#notes#cache_add(a:path, title)
       call xolox#notes#tags#invalidate_slug_index()
     endif
   endif

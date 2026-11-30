@@ -47,6 +47,13 @@ function! xolox#notes#slug#saved_state(path, title) abort
   return {'path': a:path, 'title': a:title, 'fingerprint': s:file_fingerprint(a:path)}
 endfunction
 
+function! xolox#notes#slug#confirm_read(start, title) abort
+  " Keep the pre-read fingerprint, never adopt bytes read only after the load.
+  " If the two observations differ, require a fresh read even if bytes revert.
+  return {'path': a:start.path, 'title': a:title,
+        \ 'fingerprint': s:source_changed(a:start) ? [] : a:start.fingerprint}
+endfunction
+
 function! s:file_fingerprint(path) abort
   if getftype(a:path) ==# 'file' && filereadable(a:path)
     try

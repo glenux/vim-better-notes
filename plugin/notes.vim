@@ -66,7 +66,10 @@ augroup PluginNotes
     let s:pattern = xolox#notes#autocmd_pattern(s:directory, 1)
     exe 'au BufWriteCmd' s:pattern 'call xolox#notes#save()'
     if g:notes_slugify
-      exe 'au BufReadPost' s:pattern 'call xolox#notes#remember_slug_source()'
+      exe 'au BufReadPre' s:pattern
+            \ 'call xolox#notes#capture_slug_source(str2nr(expand("<abuf>")), expand("<afile>:p"))'
+      exe 'au BufReadPost' s:pattern
+            \ 'call xolox#notes#remember_slug_source(str2nr(expand("<abuf>")), expand("<afile>:p"))'
       exe 'au BufNewFile' s:pattern 'let b:notes_slug_saved = {}'
     endif
   endfor

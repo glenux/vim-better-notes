@@ -23,7 +23,7 @@ let g:notes_recentindex = s:root . '/recent.txt'
 let g:notes_indexfile = s:root . '/search.pickle'
 let $VIM_NOTES_TEMPLATE = ''
 
-if index(['base', 'lower', 'slash', 'both', 'restart'], s:scenario) >= 0
+if index(['base', 'lower', 'slash', 'both', 'restart', 'read-replacement'], s:scenario) >= 0
   let g:notes_slugify = 1
 endif
 if index(['inert', 'lower', 'both', 'restart', 'disabled-after'], s:scenario) >= 0
@@ -53,6 +53,22 @@ elseif s:scenario ==# 'restart'
   call writefile(['Literal--Title'], s:dir . '/literal--title.TXT')
   call writefile(['Duplicate'], s:dir . '/dup-one.TXT')
   call writefile(['Duplicate'], s:dir . '/dup-two.TXT')
+elseif s:scenario ==# 'read-replacement'
+  let s:read_path = s:dir . '/Read race.TXT'
+  let s:read_replacement = s:root . '/Replacement'
+  call writefile(['Read race', 'before'], s:read_path)
+  call writefile(['Read race', 'remote'], s:read_replacement)
+  if has('unix') && executable('touch')
+    " Keep Vim's own mtime check from obscuring the plugin regression.
+    call system('touch -t 200001010000 ' . shellescape(s:read_path) . ' ' . shellescape(s:read_replacement))
+    call assert_equal(0, v:shell_error, 'match fixture timestamps')
+  endif
+  call assert_equal(getfsize(s:read_path), getfsize(s:read_replacement), 'same-size replacement')
+  augroup TestSlugReadReplacement
+    autocmd!
+    " Installed before PluginNotes, after Vim populated the buffer.
+    autocmd BufReadPost *.TXT call assert_equal(0, rename(s:read_replacement, s:read_path))
+  augroup END
 endif
 
 function! s:expect_error(command, pattern) abort
@@ -96,6 +112,27 @@ try
     call assert_false(&modified)
   elseif s:scenario ==# 'missing'
     call s:expect_error('Note', 'E484:.*missing model')
+  elseif s:scenario ==# 'read-replacement'
+    Note Read race
+    autocmd! TestSlugReadReplacement
+    call assert_equal(s:read_path, expand('%:p'))
+    call assert_equal(['Read race', 'before'], getline(1, '$'), 'buffer contains the original')
+    call assert_equal(['Read race', 'remote'], readfile(s:read_path), 'earlier hook installed replacement')
+    call setline(2, 'local edit')
+    call s:expect_error('write!', 'Source changed or cannot be verified')
+    call assert_equal(['Read race', 'remote'], readfile(s:read_path), 'keep replacement on disk')
+    call assert_equal(['Read race', 'local edit'], getline(1, '$'), 'keep local edits in the buffer')
+    call assert_true(&modified)
+    call assert_equal(s:read_path, expand('%:p'))
+
+    call writefile(['Read race', 'before'], s:read_path)
+    call s:expect_error('write!', 'Source changed or cannot be verified')
+    call assert_equal(['Read race', 'before'], readfile(s:read_path), 'restoring bytes does not clear a read conflict')
+    call assert_equal(['Read race', 'local edit'], getline(1, '$'))
+    edit!
+    call setline(2, 'reviewed')
+    write
+    call assert_equal(['Read race', 'reviewed'], readfile(s:read_path), 'reload re-establishes the saved state')
   elseif s:scenario ==# 'restart'
     let titles = xolox#notes#get_titles(0)
     call assert_true(index(titles, s:title) >= 0, 'read title after restart')

@@ -5,7 +5,7 @@ set -eu
 root=$(mktemp -d)
 trap 'rm -rf -- "$root"' EXIT
 
-for scenario in legacy inert base lower slash both restart disabled-after \
+for scenario in legacy inert base lower slash both restart read-replacement disabled-after \
     environment explicit disabled-template missing; do
     log="$root/$scenario.log"
     if NOTES_TEST_ROOT="$root" NOTES_TEST_CASE="$scenario" \
