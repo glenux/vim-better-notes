@@ -7,7 +7,9 @@ to its local checkout:
 ```sh
 export VIM_MISC_PATH=/path/to/vim-misc
 vim -Nu NONE -i NONE -n -es -V1 -S test/title-highlight.vim
+vim -Nu NONE -i NONE -n -es -V1 -S test/slug.vim
 nvim --headless -u NONE -i NONE -n -V1 -S test/title-highlight.vim
+nvim --headless -u NONE -i NONE -n -V1 -S test/slug.vim
 ```
 
 Run either command with the editor you have installed, or both to check both
@@ -18,4 +20,8 @@ editors. If `vim` points to Neovim on your system, use the actual Vim executable
 highlighted through their last character, with and without enough titles to
 trigger prefix factoring. It tests all three `regexpengine` settings and
 checks that vim-notes leaves the global setting unchanged. It does not write
-any note files. A failed assertion exits with a nonzero status.
+any note files.
+
+`slug.vim` tests filename encoding in isolation: whitespace, literal dashes,
+case, accents and path escaping. It does not open or write notes. A failed
+assertion in either script exits with a nonzero status.
