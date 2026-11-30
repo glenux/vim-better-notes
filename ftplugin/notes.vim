@@ -41,6 +41,10 @@ endif
 " Change <cfile> to jump to notes by name. {{{1
 setlocal includeexpr=xolox#notes#include_expr(v:fname)
 let b:undo_ftplugin .= ' | set includeexpr<'
+if get(g:, 'notes_slugify', 0)
+  nnoremap <buffer> <silent> gf :<C-u>call xolox#notes#follow_slug_link(v:count)<CR>
+  let b:undo_ftplugin .= ' | silent! nunmap <buffer> gf'
+endif
 
 " Enable completion of note titles using C-x C-u. {{{1
 setlocal completefunc=xolox#notes#user_complete

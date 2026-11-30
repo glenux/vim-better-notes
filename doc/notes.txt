@@ -30,6 +30,9 @@ Contents ~
   21. The |g:notes_new_note_template| option
   22. The |g:notes_map_em_dash| option
   23. The |g:notes_map_ruler| option
+  24. The |g:notes_slugify| option
+  25. The |g:notes_slugify_lowercase| option
+  26. The |g:notes_slugify_slash| option
  4. Commands                                                   |notes-commands|
   1. The |:Note| command
   2. The |:NoteFromSelectedText| command
@@ -230,6 +233,9 @@ note; it does not change the fact that when you change a note's title in Vim
 and then save the note, the file is renamed (this is a fundamental feature of
 the vim-notes plug-in).
 
+When |g:notes_slugify| is enabled, opening-time synchronization is skipped:
+an existing filename need not match the title, which is read from the note.
+
 -------------------------------------------------------------------------------
 The *g:notes_word_boundaries* option
 
@@ -421,6 +427,66 @@ insert-mode mapping in notes:
 >
   let g:notes_map_ruler = 0
 <
+
+-------------------------------------------------------------------------------
+The *g:notes_slugify* option
+
+Defaults to 0, which preserves historical filename and title lookup behavior.
+Set it to 1 in your vimrc and restart Vim to replace runs of spaces or tabs
+with a hyphen in new note filenames. The first line is still the note's title.
+The configured suffix, supplied help files and template selection are not
+affected.
+>
+  let g:notes_slugify = 1
+<
+Opening and saving an existing note without changing its title keeps its
+current path. Looking up a title with |:Note| or |:DeleteNote|, or following
+a note link with |gf|, refreshes the catalog so a title edited on disk is
+found at its existing path. In normal mode, |gf| prefers an unambiguous
+note link over a file named by a word of that link. Ordinary filenames
+still use Vim's file lookup.
+The catalog includes filenames beginning with a dot and does not apply
+Vim's 'wildignore' filter. On Unix, hidden subdirectories are not searched
+unless configured in |g:notes_directories|.
+Changing the title in Vim and writing the note can rename it. A filename
+collision with another note is rejected even with ':write!'. The
+plug-in also refuses to write if the source changed on disk since it was
+opened or last saved, even if its title did not change, or if the source
+cannot be verified. |:DeleteNote| performs the same check for notes loaded
+in a buffer, even with '!'. Compare the disk copy with your unsaved edits
+before reloading. The tag index for slug titles is rebuilt in memory when
+needed, without overwriting the historical index on disk.
+
+Turning this off and restarting does not undo filenames already generated.
+Historical lookup uses filenames, so some notes may no longer be found by
+their original title. Open them with |:edit| and the actual path, or turn the
+option back on and restart to restore lookup by the first line.
+|g:notes_title_sync| set to 'no' skips historical title or filename changes
+on open, but a subsequent write still follows historical naming rules.
+
+-------------------------------------------------------------------------------
+The *g:notes_slugify_lowercase* option
+
+Defaults to 0 and only applies when |g:notes_slugify| is enabled. Set it to 1
+to lowercase the filename stem. The title, directory, suffix and accents are
+preserved.
+>
+  let g:notes_slugify_lowercase = 1
+<
+-------------------------------------------------------------------------------
+The *g:notes_slugify_slash* option
+
+Defaults to 0 and only applies when |g:notes_slugify| is enabled. Set it to 1
+to replace '/' and adjacent spaces or tabs with '--' in filenames. With both
+sub-options enabled and a '.txt' suffix, 'Projet Étude / Alpha' produces
+'projet-étude--alpha.txt', not a subdirectory. A literal '--' in a different
+title can produce the same filename; the plugin refuses that collision.
+>
+  let g:notes_slugify_slash = 1
+<
+If the first line cannot supply a title, the plugin falls back to the
+filename and displays runs of exactly two hyphens as ' / '. It does not
+change '--' in a stored title or the |g:notes_map_em_dash| mapping.
 
 ===============================================================================
                                                                *notes-commands*

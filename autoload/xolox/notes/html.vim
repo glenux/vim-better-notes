@@ -17,7 +17,8 @@ function! xolox#notes#html#view(open_in) " {{{1
     " Convert the note's text to HTML using Markdown.
     let starttime = xolox#misc#timer#start()
     let note_title = xolox#notes#current_title()
-    let filename = xolox#notes#title_to_fname(note_title)
+    let filename = get(g:, 'notes_slugify', 0) && xolox#notes#buffer_is_note() ? expand('%:p')
+          \ : xolox#notes#title_to_fname(note_title)
     let note_text = join(getline(1, '$'), "\n")
     let raw_html = xolox#notes#html#convert_note(note_text)
     let styled_html = xolox#notes#html#apply_template({

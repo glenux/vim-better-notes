@@ -52,6 +52,11 @@ function! xolox#notes#init() " {{{1
   if !exists('g:notes_suffix')
     let g:notes_suffix = ''
   endif
+  for option in ['notes_slugify', 'notes_slugify_lowercase', 'notes_slugify_slash']
+    if !has_key(g:, option)
+      let g:[option] = 0
+    endif
+  endfor
   " Define the default location for the tag name index (used for completion).
   if !exists('g:notes_tagsindex')
     let g:notes_tagsindex = xolox#misc#path#merge(localdir, 'tags.txt')
@@ -131,6 +136,11 @@ function! xolox#notes#shortcut() " {{{1
   " The "note:" pseudo protocol is just a shortcut for the :Note command.
   let expression = expand('<afile>')
   let bufnr_save = bufnr('%')
+  let slugify = get(g:, 'notes_slugify', 0)
+  if slugify && bufname(bufnr_save) !~# '^note:'
+    " With slash-containing titles, both shortcut patterns can match.
+    return
+  endif
   call xolox#misc#msg#debug("notes.vim %s: Expanding shortcut %s ..", g:xolox#notes#version, string(expression))
   let substring = matchstr(expression, 'note:\zs.*')
   call xolox#misc#msg#debug("notes.vim %s: Editing note based on title substring %s ..", g:xolox#notes#version, string(substring))
@@ -138,7 +148,7 @@ function! xolox#notes#shortcut() " {{{1
   " Clean up the buffer with the name "note:..."?
   let pathname = fnamemodify(bufname(bufnr_save), ':p')
   let basename = fnamemodify(pathname, ':t')
-  if basename =~ '^note:'
+  if bufnr_save != bufnr('%') && (basename =~ '^note:' || (slugify && expression =~# '^note:'))
     call xolox#misc#msg#debug("notes.vim %s: Cleaning up buffer #%i - %s", g:xolox#notes#version, bufnr_save, pathname)
     execute 'bwipeout' bufnr_save
   endif
@@ -165,7 +175,11 @@ function! xolox#notes#edit(bang, title) abort " {{{1
     let title = 'New note'
   endif
   " At this point we're dealing with a new note.
-  let fname = xolox#notes#title_to_fname(title)
+  let slugify = get(g:, 'notes_slugify', 0)
+  let fname = slugify ? s:slug_path(title) : xolox#notes#title_to_fname(title)
+  if slugify
+    call xolox#notes#slug#check_new_path(title, fname)
+  endif
   noautocmd execute 'edit' . a:bang fnameescape(fname)
   let empty_buffer = line('$') == 1 && getline(1) == ''
   if empty_buffer && g:notes_new_note_template != ''
@@ -187,12 +201,28 @@ function! xolox#notes#edit(bang, title) abort " {{{1
     call setline(1, title)
   endif
   call xolox#notes#set_filetype()
-  doautocmd BufReadPost
+  if slugify
+    let b:notes_slug_saved = {}
+    " Let observers see the initialized buffer without claiming a disk file.
+    let draft = bufnr('%')
+    let b:notes_slug_notify_draft = 1
+    try
+      doautocmd BufReadPost
+    finally
+      call setbufvar(draft, 'notes_slug_notify_draft', 0)
+    endtry
+  else
+    doautocmd BufReadPost
+  endif
   call xolox#misc#timer#stop('notes.vim %s: Started new note in %s.', g:xolox#notes#version, starttime)
 endfunction
 
 function! xolox#notes#check_sync_title() " {{{1
   " Check if the note's title and filename are out of sync.
+  if get(g:, 'notes_slugify', 0)
+    " A slug or a historical filename need not match the stored title.
+    return
+  endif
   if g:notes_title_sync != 'no' && xolox#notes#buffer_is_note() && &buftype == ''
     let title = xolox#notes#current_title()
     let name_on_disk = xolox#misc#path#absolute(expand('%:p'))
@@ -303,6 +333,24 @@ function! xolox#notes#select(filter) " {{{1
   " Interactively select an existing note whose title contains {filter}.
   let notes = {}
   let filter = xolox#misc#str#trim(a:filter)
+  if get(g:, 'notes_slugify', 0)
+    let notes = s:refresh_slug_catalog(1)
+    let exact = filter(copy(notes), 'v:val ==# filter')
+    call filter(exact, 's:slug_title_matches(v:key, v:val)')
+    if !empty(exact)
+      let notes = exact
+    else
+      " A case-insensitive or partial match must not hide a slug collision.
+      call xolox#notes#slug#check_new_path(filter, s:slug_path(filter))
+      let pattern = '\c' . xolox#misc#escape#pattern(filter)
+      call filter(notes, 'v:val =~ pattern && s:slug_title_matches(v:key, v:val)')
+    endif
+    let chosen = s:pick_note(notes, filter)
+    if empty(chosen) && !empty(notes)
+      throw 'notes.vim: Note selection cancelled.'
+    endif
+    return chosen
+  endif
   for [fname, title] in items(xolox#notes#get_fnames_and_titles(1))
     if title ==? filter
       call xolox#misc#msg#debug("notes.vim %s: Filter %s exactly matches note: %s", g:xolox#notes#version, string(filter), title)
@@ -311,6 +359,12 @@ function! xolox#notes#select(filter) " {{{1
       let notes[fname] = title
     endif
   endfor
+  return s:pick_note(notes, filter)
+endfunction
+
+function! s:pick_note(notes, filter) abort
+  let notes = a:notes
+  let filter = a:filter
   if len(notes) == 1
     let fname = keys(notes)[0]
     call xolox#misc#msg#debug("notes.vim %s: Filter %s matched one note: %s", g:xolox#notes#version, string(filter), fname)
@@ -414,6 +468,10 @@ endfunction
 function! xolox#notes#save() abort " {{{1
   " When the current note's title is changed, automatically rename the file.
   if xolox#notes#filetype_is_note(&ft)
+    if get(g:, 'notes_slugify', 0)
+      call s:save_slug_note()
+      return
+    endif
     let title = xolox#notes#current_title()
     let oldpath = expand('%:p')
     let newpath = xolox#notes#title_to_fname(title)
@@ -454,10 +512,33 @@ function! xolox#notes#save() abort " {{{1
   endif
 endfunction
 
+function! s:save_slug_note() abort
+  let title = xolox#notes#current_title()
+  let saved = get(b:, 'notes_slug_saved', {})
+  let result = xolox#notes#slug#write(title, s:slug_path(title), saved, v:cmdbang ? '!' : '')
+  let b:notes_slug_saved = xolox#notes#slug#saved_state(result.path, title)
+  call xolox#notes#get_fnames(0)
+  if result.source_kept
+    call xolox#misc#msg#warn('notes.vim: Saved %s but could not remove %s.', result.path, saved.path)
+  elseif !empty(saved)
+    call xolox#notes#cache_del(saved.path)
+  endif
+  call xolox#notes#cache_del(result.path)
+  let catalog_title = empty(title) ? xolox#notes#slug#title(result.path, g:notes_slugify_slash) : title
+  call xolox#notes#cache_add(result.path, catalog_title)
+  call xolox#notes#tags#invalidate_slug_index()
+  call xolox#notes#recent#track()
+  execute 'doautocmd <nomodeline> BufWritePost' fnameescape(result.path)
+endfunction
+
 function! xolox#notes#delete(bang, title) " {{{1
   " Delete the note {title} and close the associated buffer & window.
   " If no {title} is given the current note is deleted.
   let title = xolox#misc#str#trim(a:title)
+  if get(g:, 'notes_slugify', 0)
+    call s:delete_slug_note(a:bang, title)
+    return
+  endif
   if title == ''
     " Try the current buffer.
     let title = xolox#notes#fname_to_title(expand('%:p'))
@@ -475,6 +556,34 @@ function! xolox#notes#delete(bang, title) " {{{1
         execute 'bdelete' . a:bang . ' ' . buffer_number
       endif
     endif
+  endif
+endfunction
+
+function! s:delete_slug_note(bang, title) abort
+  let catalog = empty(a:title) ? xolox#notes#get_fnames_and_titles(0) : s:refresh_slug_catalog(0)
+  let filename = empty(a:title) ? expand('%:p')
+        \ : xolox#notes#path_for_title(a:title)
+  if !has_key(catalog, filename) || !s:slug_title_matches(filename, catalog[filename])
+    throw 'notes.vim: Cannot delete without a unique existing note: ' . string(a:title)
+  endif
+  let nr = bufnr(filename)
+  if nr >= 0 && xolox#misc#path#equals(fnamemodify(bufname(nr), ':p'), filename)
+    if getbufvar(nr, '&modified') && a:bang !=# '!'
+      throw 'notes.vim: Cannot delete a modified note without !: ' . string(filename)
+    endif
+    if bufloaded(nr)
+      call xolox#notes#slug#check_source(filename, getbufvar(nr, 'notes_slug_saved', {}))
+    endif
+  else
+    let nr = -1
+  endif
+  if delete(filename) != 0
+    throw 'notes.vim: Failed to delete ' . string(filename)
+  endif
+  call xolox#notes#cache_del(filename)
+  call xolox#notes#tags#invalidate_slug_index()
+  if nr >= 0
+    execute 'bdelete' . a:bang nr
   endif
 endfunction
 
@@ -847,10 +956,20 @@ function! xolox#notes#get_fnames(include_shadow_notes) " {{{3
   " Get list with filenames of all existing notes.
   if !s:have_cached_names
     let starttime = xolox#misc#timer#start()
+    let slugify = get(g:, 'notes_slugify', 0)
     for directory in xolox#notes#find_directories(0)
       let pattern = xolox#misc#path#merge(directory, '**')
-      let listing = glob(xolox#misc#path#absolute(pattern))
+      " File completion filters must not hide a saved slug from title lookup.
+      let listing = glob(xolox#misc#path#absolute(pattern), slugify)
       call extend(s:cached_fnames, filter(split(listing, '\n'), 'filereadable(v:val)'))
+      if slugify
+        " Slug filenames can start with a dot. Match those files explicitly
+        " without recursing into hidden directories.
+        let pattern = xolox#misc#path#merge(directory, '**/.*')
+        let dotfiles = split(glob(xolox#misc#path#absolute(pattern), 1), '\n')
+        call extend(s:cached_fnames, filter(dotfiles,
+              \ 'filereadable(v:val) && index(s:cached_fnames, v:val) < 0'))
+      endif
     endfor
     let s:have_cached_names = 1
     call xolox#misc#timer#stop('notes.vim %s: Cached note filenames in %s.', g:xolox#notes#version, starttime)
@@ -869,7 +988,9 @@ function! xolox#notes#get_titles(include_shadow_notes) " {{{3
   if !s:have_cached_titles
     let starttime = xolox#misc#timer#start()
     for filename in xolox#notes#get_fnames(0)
-      call add(s:cached_titles, xolox#notes#fname_to_title(filename))
+      let title = get(g:, 'notes_slugify', 0) ? xolox#notes#slug#title(filename, g:notes_slugify_slash)
+            \ : xolox#notes#fname_to_title(filename)
+      call add(s:cached_titles, title)
     endfor
     let s:have_cached_titles = 1
     call xolox#misc#timer#stop('notes.vim %s: Cached note titles in %s.', g:xolox#notes#version, starttime)
@@ -911,6 +1032,24 @@ function! xolox#notes#get_fnames_and_titles(include_shadow_notes) " {{{3
   return pairs
 endfunction
 
+function! s:refresh_slug_catalog(include_shadow_notes) abort
+  " Explicit note lookups must use current titles.
+  " Reread first lines even when an edit preserves size and mtime.
+  let previous = s:cached_pairs
+  let s:have_cached_names = 0
+  let s:have_cached_titles = 0
+  let s:have_cached_items = 0
+  let s:cached_fnames = []
+  let s:cached_titles = []
+  let s:cached_pairs = {}
+  let catalog = xolox#notes#get_fnames_and_titles(a:include_shadow_notes)
+  if previous !=# s:cached_pairs
+    let s:cache_mtime = localtime()
+    call xolox#notes#tags#invalidate_slug_index()
+  endif
+  return catalog
+endfunction
+
 function! xolox#notes#fname_to_title(filename) " {{{3
   " Convert absolute note {filename} to title.
   let fname = a:filename
@@ -924,6 +1063,45 @@ function! xolox#notes#fname_to_title(filename) " {{{3
   return xolox#misc#path#decode(fname)
 endfunction
 
+function! xolox#notes#path_for_title(title) abort
+  " Look up a unique stored note, never guess its filename.
+  let paths = keys(filter(xolox#notes#get_fnames_and_titles(0),
+        \ 'v:val ==# a:title && s:slug_title_matches(v:key, v:val)'))
+  return len(paths) == 1 ? paths[0] : ''
+endfunction
+
+function! s:slug_title_matches(path, title) abort
+  if !filereadable(a:path)
+    return 0
+  endif
+  " Bundled titles come from the shadow catalog, even in a custom directory.
+  return xolox#misc#path#equals(fnamemodify(a:path, ':h'), g:notes_shadowdir)
+        \ || xolox#notes#slug#title(a:path, g:notes_slugify_slash) ==# a:title
+endfunction
+
+function! xolox#notes#capture_slug_source(nr, path) abort
+  call setbufvar(a:nr, 'notes_slug_read_start', xolox#notes#slug#saved_state(a:path, ''))
+endfunction
+
+function! xolox#notes#remember_slug_source(nr, path) abort
+  let start = getbufvar(a:nr, 'notes_slug_read_start', {})
+  call setbufvar(a:nr, 'notes_slug_read_start', {})
+  if empty(start) || start.path !=# a:path || getbufvar(a:nr, 'notes_slug_notify_draft', 0)
+    return
+  endif
+  let title = xolox#misc#str#trim(get(getbufline(a:nr, 1), 0, ''))
+  call setbufvar(a:nr, 'notes_slug_saved', xolox#notes#slug#confirm_read(start, title))
+  if filereadable(a:path)
+    let title = xolox#notes#slug#title(a:path, g:notes_slugify_slash)
+    let catalog = xolox#notes#get_fnames_and_titles(0)
+    if !has_key(catalog, a:path) || catalog[a:path] !=# title
+      call xolox#notes#cache_del(a:path)
+      call xolox#notes#cache_add(a:path, title)
+      call xolox#notes#tags#invalidate_slug_index()
+    endif
+  endif
+endfunction
+
 function! xolox#notes#title_to_fname(title) " {{{3
   " Convert note {title} to absolute filename.
   let filename = xolox#misc#path#encode(a:title)
@@ -933,6 +1111,11 @@ function! xolox#notes#title_to_fname(title) " {{{3
     return xolox#misc#path#absolute(pathname)
   endif
   return ''
+endfunction
+
+function! s:slug_path(title) abort
+  return xolox#notes#slug#path(xolox#notes#select_directory(), a:title, g:notes_suffix,
+        \ g:notes_slugify_lowercase, g:notes_slugify_slash)
 endfunction
 
 function! xolox#notes#select_directory() " {{{3
@@ -980,9 +1163,9 @@ endfunction
 
 function! xolox#notes#unload_from_cache() " {{{3
   " Forget deleted notes automatically (called by "BufUnload" automatic command).
-  let bufname = expand('<afile>:p')
-  if !filereadable(bufname)
-    call xolox#notes#cache_del(bufname)
+  let name = bufname(str2nr(expand('<abuf>')))
+  if !empty(name) && !filereadable(fnamemodify(name, ':p'))
+    call xolox#notes#cache_del(fnamemodify(name, ':p'))
   endif
 endfunction
 
@@ -1306,6 +1489,9 @@ endfunction
 
 function! xolox#notes#include_expr(fname) " {{{3
   " Translate string {fname} to absolute filename of note.
+  if get(g:, 'notes_slugify', 0)
+    return s:slug_link_at_cursor('')
+  endif
   " TODO Use inputlist() when more than one note matches?!
   let notes = copy(xolox#notes#get_fnames_and_titles(1))
   let pattern = xolox#misc#escape#pattern(a:fname)
@@ -1325,6 +1511,71 @@ function! xolox#notes#include_expr(fname) " {{{3
     endfor
   endif
   return ''
+endfunction
+
+function! xolox#notes#follow_slug_link(count) abort
+  " Native gf tries the literal filename before evaluating 'includeexpr'.
+  let path = a:count <= 1 ? s:slug_link_at_cursor(expand('<cfile>')) : ''
+  if empty(path)
+    execute 'normal! ' . (a:count > 0 ? a:count : '') . 'gf'
+  else
+    normal! m'
+    execute 'edit' fnameescape(path)
+  endif
+endfunction
+
+function! s:slug_link_at_cursor(file_token) abort
+  let lnum = line('.')
+  let first = max([lnum - 2, 1])
+  let current_line = getline(lnum)
+  let line_offset = strlen(join(getline(first, lnum), "\n")) - strlen(current_line)
+  let column = col('.') - 1
+  let required_start = line_offset + column
+  let required_end = required_start + 1
+  if !empty(a:file_token)
+    " To take priority over native gf, the link must cover the entire
+    " occurrence of <cfile> under the cursor, not an earlier copy of it.
+    let token_start = strridx(current_line, a:file_token, column)
+    let token_end = token_start + strlen(a:file_token)
+    if token_start < 0 || token_end <= column
+      return ''
+    endif
+    let required_start = line_offset + token_start
+    let required_end = line_offset + token_end
+  endif
+  let text = join(getline(first, lnum + 2), "\n")
+  let best_span = 0
+  let best_exact = 0
+  let matches = []
+  for [path, title] in items(s:refresh_slug_catalog(1))
+    if empty(title)
+      continue
+    endif
+    let pattern = '\c' . s:words_to_pattern(title)
+    let start = match(text, pattern)
+    while start >= 0 && start <= required_start
+      let end = matchend(text, pattern, start)
+      if end >= required_end
+        let span = end - start
+        let link = strpart(text, start, span)
+        if !s:slug_title_matches(path, title)
+          break
+        endif
+        let exact = s:normalize_ws(link) ==# s:normalize_ws(title)
+        if span > best_span || (span == best_span && exact > best_exact)
+          let matches = []
+          let best_span = span
+          let best_exact = exact
+        endif
+        if span == best_span && exact == best_exact
+          call add(matches, path)
+        endif
+        break
+      endif
+      let start = match(text, pattern, start + 1)
+    endwhile
+  endfor
+  return len(matches) == 1 ? matches[0] : ''
 endfunction
 
 function! s:normalize_ws(s)
