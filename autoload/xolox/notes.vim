@@ -524,7 +524,8 @@ function! s:save_slug_note() abort
     call xolox#notes#cache_del(saved.path)
   endif
   call xolox#notes#cache_del(result.path)
-  call xolox#notes#cache_add(result.path, title)
+  let catalog_title = empty(title) ? xolox#notes#slug#title(result.path, g:notes_slugify_slash) : title
+  call xolox#notes#cache_add(result.path, catalog_title)
   call xolox#notes#tags#invalidate_slug_index()
   call xolox#notes#recent#track()
   execute 'doautocmd <nomodeline> BufWritePost' fnameescape(result.path)
@@ -1050,8 +1051,8 @@ endfunction
 function! xolox#notes#remember_slug_source() abort
   let path = expand('%:p')
   if !get(b:, 'notes_slug_notify_draft', 0) && filereadable(path)
+    let b:notes_slug_saved = {'path': path, 'title': xolox#misc#str#trim(getline(1))}
     let title = xolox#notes#slug#title(path, g:notes_slugify_slash)
-    let b:notes_slug_saved = {'path': path, 'title': title}
     let catalog = xolox#notes#get_fnames_and_titles(0)
     if !has_key(catalog, path) || catalog[path] !=# title
       call xolox#notes#cache_del(path)

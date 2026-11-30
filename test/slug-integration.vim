@@ -119,6 +119,14 @@ try
     call assert_true(search('Projet Étude / Alpha (last edited ', 'w') > 0)
     call assert_false(getline('.') =~# 'last edited unknown')
     bwipeout!
+    Note fichier / sans-titre
+    let s:fallback = s:dir . '/fichier--sans-titre.TXT'
+    call assert_equal(s:fallback, expand('%:p'))
+    call setline(2, 'Edited body without a title')
+    write
+    call assert_equal(s:fallback, expand('%:p'))
+    call assert_equal(['', 'Edited body without a title'], readfile(s:fallback))
+    call assert_equal(s:fallback, xolox#notes#path_for_title('fichier / sans-titre'))
     call s:expect_error('DeleteNote Duplicate', 'without a unique existing note')
     call assert_true(filereadable(s:dir . '/dup-one.TXT') && filereadable(s:dir . '/dup-two.TXT'))
     Note Note Historique
