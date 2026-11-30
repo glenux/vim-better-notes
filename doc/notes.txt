@@ -442,8 +442,11 @@ affected.
 Opening and saving an existing note without changing its title keeps its
 current path. Changing the title and writing the note can rename it. A
 filename collision with another note is rejected even with ':write!'. The
-tag index for slug titles is rebuilt in memory when needed, without
-overwriting the historical index on disk.
+plug-in also refuses to write if the source changed on disk since it was
+opened or last saved, even if its title did not change, or if the source
+cannot be verified. Compare the disk copy with your unsaved edits before
+reloading. The tag index for slug titles is rebuilt in memory when needed,
+without overwriting the historical index on disk.
 
 Turning this off and restarting does not undo filenames already generated.
 Historical lookup uses filenames, so some notes may no longer be found by

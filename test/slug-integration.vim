@@ -206,11 +206,27 @@ try
       let s:replaced = expand('%:p')
       call writefile(['External replacement'], s:replaced)
       call setline(2, 'Local edit')
-      call s:expect_error('write!', 'path already occupied')
+      call s:expect_error('write!', 'Source changed or cannot be verified')
       enew
       call s:expect_error('Note Temp note', 'path already occupied')
       call s:expect_error('DeleteNote Temp note', 'without a unique existing note')
       call assert_equal(['External replacement'], readfile(s:replaced))
+      Note Reprise
+      silent %delete _
+      call setline(1, ['Reprise', 'before'])
+      write
+      call setline(2, 'latest')
+      write
+      let s:reload = expand('%:p')
+      call writefile(['Reprise', 'remote'], s:reload)
+      call setline(2, 'uncommitted')
+      call s:expect_error('write!', 'Source changed or cannot be verified')
+      call assert_equal(['Reprise', 'remote'], readfile(s:reload))
+      edit!
+      call assert_equal(['Reprise', 'remote'], getline(1, '$'))
+      call setline(2, 'reviewed')
+      write
+      call assert_equal(['Reprise', 'reviewed'], readfile(s:reload))
     endif
   endif
 catch

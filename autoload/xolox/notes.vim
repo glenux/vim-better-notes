@@ -516,7 +516,7 @@ function! s:save_slug_note() abort
   let title = xolox#notes#current_title()
   let saved = get(b:, 'notes_slug_saved', {})
   let result = xolox#notes#slug#write(title, s:slug_path(title), saved, v:cmdbang ? '!' : '')
-  let b:notes_slug_saved = {'path': result.path, 'title': title}
+  let b:notes_slug_saved = xolox#notes#slug#saved_state(result.path, title)
   call xolox#notes#get_fnames(0)
   if result.source_kept
     call xolox#misc#msg#warn('notes.vim: Saved %s but could not remove %s.', result.path, saved.path)
@@ -1051,7 +1051,7 @@ endfunction
 function! xolox#notes#remember_slug_source() abort
   let path = expand('%:p')
   if !get(b:, 'notes_slug_notify_draft', 0) && filereadable(path)
-    let b:notes_slug_saved = {'path': path, 'title': xolox#misc#str#trim(getline(1))}
+    let b:notes_slug_saved = xolox#notes#slug#saved_state(path, xolox#misc#str#trim(getline(1)))
     let title = xolox#notes#slug#title(path, g:notes_slugify_slash)
     let catalog = xolox#notes#get_fnames_and_titles(0)
     if !has_key(catalog, path) || catalog[path] !=# title

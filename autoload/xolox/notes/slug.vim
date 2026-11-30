@@ -43,16 +43,34 @@ function! s:stored_title(path) abort
   return ''
 endfunction
 
-function! s:source_replaced(path, saved_title) abort
-  let kind = getftype(a:path)
-  if empty(kind)
-    return 0
+function! xolox#notes#slug#saved_state(path, title) abort
+  return {'path': a:path, 'title': a:title, 'fingerprint': s:file_fingerprint(a:path)}
+endfunction
+
+function! s:file_fingerprint(path) abort
+  if getftype(a:path) ==# 'file' && filereadable(a:path)
+    try
+      " Binary mode retains trailing newlines, CRs and embedded NULs.
+      " Serialize the list so line separators cannot be confused with NULs.
+      let contents = readfile(a:path, 'b')
+      return [exists('*sha256') ? sha256(string(contents)) : contents]
+    catch /^Vim\%((\a\+)\)\=:E484:/
+      " Treat a failed read as unverifiable, not as an empty file.
+    endtry
   endif
-  if kind !=# 'file'
-    return 1
+  return []
+endfunction
+
+function! s:source_changed(saved) abort
+  let fingerprint = s:file_fingerprint(a:saved.path)
+  return empty(fingerprint) || fingerprint !=# a:saved.fingerprint
+endfunction
+
+function! s:check_source(saved) abort
+  if !empty(a:saved) && s:source_changed(a:saved)
+    throw printf('notes.vim: Source changed or cannot be verified: %s. Compare before reloading.',
+          \ string(a:saved.path))
   endif
-  let title = s:stored_title(a:path)
-  return !empty(title) && title !=# a:saved_title
 endfunction
 
 function! xolox#notes#slug#check_new_path(title, path) abort
@@ -84,16 +102,15 @@ function! s:occupied(title, path) abort
 endfunction
 
 function! xolox#notes#slug#write(title, proposed_path, saved, bang) abort
-  " The caller supplies the path and title observed at the last read/write,
-  " or {} for a draft. A file appearing at a draft's name is not its source.
+  " The caller supplies the saved state from the last read/write, or {} for
+  " a draft. A file appearing at a draft's name is not its source.
   let current_buffer = bufnr('%')
   let source = expand('%:p')
-  let owns_source = !empty(a:saved) && a:saved.path ==# source
-  let destination = owns_source && a:saved.title ==# a:title ? source : a:proposed_path
+  let saved = get(a:saved, 'path', '') ==# source ? a:saved : {}
+  let owns_source = !empty(saved)
+  let destination = owns_source && saved.title ==# a:title ? source : a:proposed_path
   let owns_destination = owns_source && source ==# destination
-  if owns_source && s:source_replaced(source, a:saved.title)
-    throw s:occupied(a:title, source)
-  endif
+  call s:check_source(saved)
   call s:check_destination(a:title, destination, current_buffer, owns_destination)
   execute 'doautocmd <nomodeline> BufWritePre' fnameescape(destination)
   if bufnr('%') != current_buffer || expand('%:p') !=# source
@@ -102,9 +119,7 @@ function! xolox#notes#slug#write(title, proposed_path, saved, bang) abort
   if xolox#misc#str#trim(getline(1)) !=# a:title
     throw 'notes.vim: Note title changed during BufWritePre; retry the write.'
   endif
-  if owns_source && s:source_replaced(source, a:saved.title)
-    throw s:occupied(a:title, source)
-  endif
+  call s:check_source(saved)
   call s:check_destination(a:title, destination, current_buffer, owns_destination)
 
   " Do not forward the bang to a new path; Vim has its own overwrite check.
@@ -119,8 +134,8 @@ function! xolox#notes#slug#write(title, proposed_path, saved, bang) abort
 
   let source_kept = 0
   if owns_source && source !=# destination && getftype(source) !=# ''
-    " Never unlink an alias or a source replaced by a non-regular file.
-    let source_kept = s:source_replaced(source, a:saved.title)
+    " Never unlink an alias or a source that changed during the write.
+    let source_kept = s:source_changed(saved)
           \ || xolox#misc#path#equals(source, destination) || delete(source) != 0
   endif
   return {'path': destination, 'source_kept': source_kept}

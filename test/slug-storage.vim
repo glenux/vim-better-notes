@@ -18,12 +18,12 @@ function! s:write() abort
         \ xolox#notes#slug#path(s:dir, title, g:notes_suffix, 1, get(b:, 'slug_slash', 0)))
   let result = xolox#notes#slug#write(title, proposed, get(b:, 'slug_saved', {}), v:cmdbang ? '!' : '')
   call assert_false(result.source_kept, 'source removed after a successful rename')
-  let b:slug_saved = {'path': result.path, 'title': title}
+  let b:slug_saved = xolox#notes#slug#saved_state(result.path, title)
 endfunction
 
 function! s:edit(path, saved) abort
   execute 'edit!' fnameescape(a:path)
-  let b:slug_saved = a:saved ? {'path': expand('%:p'), 'title': xolox#notes#slug#title(a:path, 0)} : {}
+  let b:slug_saved = a:saved ? xolox#notes#slug#saved_state(expand('%:p'), xolox#misc#str#trim(getline(1))) : {}
 endfunction
 
 function! s:expect_error(command, pattern) abort
@@ -102,6 +102,40 @@ try
   call setline(2, 'second save')
   write
   call assert_equal(['Nouveau titre', 'second save'], readfile(s:renamed), 'unforced save after rename')
+
+  " Replacing a source with a blank-titled file must not enable an overwrite.
+  let s:blank_replacement = s:dir . '/blank-replacement.TXT'
+  call writefile(['Blank replacement', 'original'], s:blank_replacement)
+  call s:edit(s:blank_replacement, 1)
+  call setline(2, 'local edit')
+  call writefile(['', 'external contents'], s:blank_replacement)
+  call s:expect_error('write!', 'Source changed or cannot be verified')
+  call assert_equal(['', 'external contents'], readfile(s:blank_replacement))
+  call assert_equal(s:blank_replacement, expand('%:p'))
+  call assert_true(&modified, 'keep pending edit after refusal')
+
+  " A hook can replace the source with a different note of the same title
+  " and size. Do not copy the buffer elsewhere and unlink the replacement.
+  let s:same_title = s:dir . '/same-title.TXT'
+  let s:replacement = ['Same title', 'after!']
+  let s:rename_target = s:dir . '/another-title.TXT'
+  call writefile(['Same title', 'before'], s:same_title)
+  call s:edit(s:same_title, 1)
+  call setline(1, 'Another title')
+  autocmd TestSlugStorage BufWritePre * call writefile(s:replacement, s:same_title)
+  call s:expect_error('write!', 'Source changed or cannot be verified')
+  autocmd! TestSlugStorage BufWritePre
+  call assert_equal(s:replacement, filereadable(s:same_title) ? readfile(s:same_title) : [])
+  call assert_false(filereadable(s:rename_target))
+  call assert_equal(s:same_title, expand('%:p'))
+
+  let s:missing = s:dir . '/disappeared.TXT'
+  call writefile(['Disappeared'], s:missing)
+  call s:edit(s:missing, 1)
+  call setline(2, 'local edit')
+  call assert_equal(0, delete(s:missing))
+  call s:expect_error('write!', 'Source changed or cannot be verified')
+  call assert_false(filereadable(s:missing), 'do not recreate a removed source implicitly')
 
   " A draft whose name becomes occupied does not own the new file.
   let s:draft = s:dir . '/brouillon.TXT'
